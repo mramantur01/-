@@ -85,6 +85,7 @@ const SITE_TO_APP_TARIFF: Record<string, string> = {
 };
 import { DriversLanding } from './components/DriverMode/DriversLanding';
 import { OfflineIndicator } from './components/PWA/PWAInstallButton';
+import { IosInstallBanner } from './components/PWA/IosInstallBanner';
 
 const KG_PLACE_COORDS: Record<string, { lat: number; lng: number }> = {
   Бишкек: { lat: 42.8765, lng: 74.6037 },
@@ -1715,6 +1716,7 @@ export default function App() {
 
       {/* Offline PWA Banner */}
       <OfflineIndicator />
+      <IosInstallBanner />
 
       {/* Modals */}
       <PaymentSelector

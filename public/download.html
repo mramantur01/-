@@ -33,11 +33,27 @@
     Нажмите <b>⋮</b> или <b>…</b> вверху → <b>«Открыть в браузере»</b>, или кнопку ниже.
     <a class="btn alt" id="chrome" href="#">Открыть в Chrome</a>
   </div>
-  <div class="warn" id="ios"><b>На iPhone</b> приложение ставится с сайта:<br>1. Откройте <a href="/">mramantur-site.vercel.app</a> в <b>Safari</b>.<br>2. Нажмите <b>«Поделиться»</b> (квадрат со стрелкой).<br>3. Выберите <b>«На экран „Домой“»</b> → «Добавить».<br>Значок KG Taxi появится на экране телефона.</div>
+  <div id="iosOnly" style="display:none">
+    <div class="card">
+      <a class="btn" id="iosInstall" href="/?install=ios">Установить на iPhone</a>
+      <p class="small" style="margin-top:10px">Без App Store: значок KG Taxi появится на экране «Домой».</p>
+    </div>
+    <div class="card">
+      <b>Как установить на iPhone</b>
+      <ol>
+        <li>Откройте эту страницу в <b>Safari</b>. Если вы в Telegram или WhatsApp — «⋯» → «Открыть в Safari».</li>
+        <li>Нажмите кнопку <b>«Установить на iPhone»</b> выше.</li>
+        <li>Внизу Safari нажмите <b>«Поделиться»</b> (квадрат со стрелкой вверх).</li>
+        <li>Выберите <b>«На экран „Домой“»</b>, затем <b>«Добавить»</b>.</li>
+      </ol>
+    </div>
+  </div>
+
+  <div id="androidOnly">
 
   <div class="card">
     <a class="btn" id="dl" href="/kgtaxi.apk" download="KG-Taxi.apk">Скачать приложение (25 МБ)</a>
-    <p class="small" style="margin-top:10px">Версия <span id="ver">1.9</span> • Android 7 и новее</p>
+    <p class="small" style="margin-top:10px"><span id="verLine" style="display:none">Версия <span id="ver"></span> • </span>Android 7 и новее</p>
   </div>
 
   <div class="card">
@@ -66,6 +82,9 @@
       <p>Откройте её в Chrome: ⋮ → «Открыть в браузере».</p></details>
   </div>
 
+  <div class="card"><b>У вас iPhone?</b><p class="small">Откройте <a href="/?install=ios">эту ссылку</a> в Safari — приложение ставится без App Store.</p></div>
+  </div>
+
   <p class="small" style="text-align:center;margin-top:20px"><a href="/privacy.html">Политика конфиденциальности</a></p>
 </main>
 <script>
@@ -73,15 +92,24 @@
     var ua = navigator.userAgent || '';
     var inApp = /Telegram|WhatsApp|Instagram|FBAN|FBAV|FB_IAB|Line\/|MicroMessenger|VKClient|OKApp|; wv\)/i.test(ua);
     var android = /Android/i.test(ua);
-    var ios = /iPhone|iPad|iPod/i.test(ua);
+    // iPadOS reports itself as a Mac with a touch screen; "?ios=1" shows the iPhone page for checking.
+    var ios = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) || /[?&]ios=1/.test(location.search);
     if (inApp && android) {
       document.getElementById('inapp').style.display = 'block';
       document.getElementById('chrome').href =
         'intent://' + location.host + '/download.html#Intent;scheme=https;package=com.android.chrome;end';
     }
-    if (ios) document.getElementById('ios').style.display = 'block';
+    if (ios) {
+      document.getElementById('iosOnly').style.display = 'block';
+      document.getElementById('androidOnly').style.display = 'none';
+      document.querySelector('h1').textContent = 'KG Taxi для iPhone';
+      document.title = 'Установить KG Taxi на iPhone';
+    }
     fetch('/version.json', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (v) {
-      if (v && v.versionName) document.getElementById('ver').textContent = v.versionName;
+      if (v && v.versionName) {
+        document.getElementById('ver').textContent = v.versionName;
+        document.getElementById('verLine').style.display = 'inline';
+      }
     }).catch(function () {});
   })();
 </script>
