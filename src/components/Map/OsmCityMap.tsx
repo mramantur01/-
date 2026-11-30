@@ -1,3 +1,4 @@
+import { tooltipText } from '../../utils/tooltipText';
 import React, { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
@@ -79,13 +80,13 @@ export const OsmCityMap: React.FC<OsmCityMapProps> = ({
     const pts: L.LatLngExpression[] = [];
     if (pickup.coords.lat != null && pickup.coords.lng != null) {
       L.marker([pickup.coords.lat, pickup.coords.lng], { icon: pin('#000', 'A') })
-        .bindTooltip(pickup.name)
+        .bindTooltip(tooltipText(pickup.name))
         .addTo(layer);
       pts.push([pickup.coords.lat, pickup.coords.lng]);
     }
     if (destination.coords.lat != null && destination.coords.lng != null) {
       L.marker([destination.coords.lat, destination.coords.lng], { icon: pin('#276EF1', 'B') })
-        .bindTooltip(destination.name)
+        .bindTooltip(tooltipText(destination.name))
         .addTo(layer);
       pts.push([destination.coords.lat, destination.coords.lng]);
     }

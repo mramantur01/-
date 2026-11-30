@@ -1,3 +1,4 @@
+import { tooltipText } from '../../utils/tooltipText';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
@@ -284,7 +285,7 @@ const RidesMap: React.FC<{ rides: AppRide[] }> = ({ rides }) => {
       if (r.pickupLat) {
         const color = r.status === 'SEARCHING' ? '#d32f2f' : '#0097a7';
         L.circleMarker([r.pickupLat, r.pickupLng], { radius: 8, color, fillColor: color, fillOpacity: 0.8 })
-          .bindTooltip(`${STATUS_RU[r.status] || r.status}: ${r.pickupAddress}`)
+          .bindTooltip(tooltipText(`${STATUS_RU[r.status] || r.status}: ${r.pickupAddress}`))
           .addTo(layer.current!);
         pts.push([r.pickupLat, r.pickupLng]);
       }
@@ -292,7 +293,7 @@ const RidesMap: React.FC<{ rides: AppRide[] }> = ({ rides }) => {
         L.marker([r.driverLat, r.driverLng], {
           icon: L.divIcon({ className: '', html: '<div style="font-size:22px">🚕</div>', iconSize: [24, 24], iconAnchor: [12, 12] })
         })
-          .bindTooltip(`${r.driverName} ${r.driverPlate}`)
+          .bindTooltip(tooltipText(`${r.driverName} ${r.driverPlate}`))
           .addTo(layer.current!);
         pts.push([r.driverLat, r.driverLng]);
       }
