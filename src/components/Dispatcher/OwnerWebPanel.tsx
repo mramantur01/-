@@ -1,5 +1,7 @@
 import { tooltipText } from '../../utils/tooltipText';
+import { watchDriverLocations, STALE_AFTER_MS, type DriverLocation } from '../../services/ownerService';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { SETTLEMENT_NAMES } from '../../data/settlements';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { User } from 'firebase/auth';
@@ -265,8 +267,14 @@ const Stat: React.FC<{ label: string; value: React.ReactNode; warn?: boolean }> 
   </div>
 );
 
-/** Map of active orders: pickup points and cars that share their position during a trip. */
+/** Map of active orders and of every car on the line. */
 const RidesMap: React.FC<{ rides: AppRide[] }> = ({ rides }) => {
+  const [allCars, setAllCars] = useState<DriverLocation[]>([]);
+  const [tick, setTick] = useState(Date.now());
+  useEffect(() => watchDriverLocations(setAllCars), []);
+  useEffect(() => { const t = setInterval(() => setTick(Date.now()), 30_000); return () => clearInterval(t); }, []);
+  const cars = allCars.filter((c) => Math.max(tick, Date.now()) - c.updatedAt < STALE_AFTER_MS);
+  const byCity = Object.entries(cars.reduce<Record<string, number>>((m, c) => ({ ...m, [c.city]: (m[c.city] || 0) + 1 }), {})).sort((a, b) => b[1] - a[1]);
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<L.Map | null>(null);
   const layer = useRef<L.LayerGroup | null>(null);
@@ -289,20 +297,23 @@ const RidesMap: React.FC<{ rides: AppRide[] }> = ({ rides }) => {
           .addTo(layer.current!);
         pts.push([r.pickupLat, r.pickupLng]);
       }
-      if (r.driverLat && r.driverLng) {
-        L.marker([r.driverLat, r.driverLng], {
-          icon: L.divIcon({ className: '', html: '<div style="font-size:22px">🚕</div>', iconSize: [24, 24], iconAnchor: [12, 12] })
-        })
-          .bindTooltip(tooltipText(`${r.driverName} ${r.driverPlate}`))
-          .addTo(layer.current!);
-        pts.push([r.driverLat, r.driverLng]);
-      }
+    });
+    cars.forEach((c) => {
+      const color = c.busy ? '#e65100' : '#05944f';
+      L.marker([c.lat, c.lng], {
+        icon: L.divIcon({ className: '', html: `<div style="font-size:20px;border:3px solid ${color};border-radius:50%;background:#fff;width:30px;height:30px;line-height:24px;text-align:center">🚕</div>`, iconSize: [30, 30], iconAnchor: [15, 15] })
+      })
+        .bindTooltip(tooltipText(`${c.busy ? 'На заказе' : 'Свободен'}: ${c.name} ${c.car} ${c.plate}`))
+        .addTo(layer.current!);
+      pts.push([c.lat, c.lng]);
     });
     if (pts.length > 0) map.current.fitBounds(L.latLngBounds(pts).pad(0.3), { maxZoom: 14 });
-  }, [rides]);
+  }, [rides, allCars, tick]);
   return (
     <div className={card}>
-      <div className="text-sm font-bold mb-2">Карта: <span className="text-red-700">● ищут водителя</span> <span className="text-cyan-700">● в работе</span> 🚕 машина в поездке</div>
+      <div className="text-sm font-bold mb-1">Машины на линии: {cars.length} (свободны {cars.filter((c) => !c.busy).length}, на заказе {cars.filter((c) => c.busy).length})</div>
+      {byCity.length > 0 && <div className="text-xs text-neutral-600 mb-1">{byCity.map(([n, k]) => `${n}: ${k}`).join(' • ')}</div>}
+      <div className="text-xs mb-2"><span className="text-red-700">● ищут водителя</span> <span className="text-cyan-700">● заказ в работе</span> <span className="text-emerald-700">🚕 свободная машина</span> <span className="text-orange-700">🚕 на заказе</span></div>
       <div ref={el} style={{ height: 380, borderRadius: 12 }} />
     </div>
   );
@@ -321,7 +332,7 @@ const PhoneOrderDialog: React.FC<{ dispatcherUid: string; cfg: AppConfig; onClos
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const t = APP_TARIFFS.find((x) => x.id === tariff)!;
-  const priceCfg = cfg.tariffs[tariff];
+  const priceCfg = cfg.cityTariffs[city.name.ru]?.[tariff] ?? cfg.tariffs[tariff];
   const base = priceCfg?.baseSom ?? t.base;
   const perKm = priceCfg?.perKmSom ?? t.perKm;
   const price = km != null ? Math.round(base + km * perKm) : null;
@@ -627,23 +638,47 @@ const PricesTab: React.FC<{ cfg: AppConfig }> = ({ cfg }) => {
   const [msg, setMsg] = useState<string | null>(null);
   useEffect(() => setC(cfg), [cfg]);
   const num = (v: string) => Number(v.replace(/\D/g, '')) || 0;
-  const setT = (id: string, k: 'baseSom' | 'perKmSom', v: number) => {
+  // '' = prices for all cities; otherwise the prices that differ in this city.
+  const [scope, setScope] = useState('');
+  const common = (id: string) => {
     const t = APP_TARIFFS.find((x) => x.id === id)!;
-    const cur = c.tariffs[id] || { baseSom: t.base, perKmSom: t.perKm };
-    setC({ ...c, tariffs: { ...c.tariffs, [id]: { ...cur, [k]: v } } });
+    return c.tariffs[id] || { baseSom: t.base, perKmSom: t.perKm };
+  };
+  const shown = (id: string) => c.cityTariffs[scope]?.[id] || common(id);
+  const setT = (id: string, k: 'baseSom' | 'perKmSom', v: number) => {
+    const next = { ...shown(id), [k]: v };
+    if (!scope) {
+      setC({ ...c, tariffs: { ...c.tariffs, [id]: next } });
+      return;
+    }
+    setC({ ...c, cityTariffs: { ...c.cityTariffs, [scope]: { ...(c.cityTariffs[scope] || {}), [id]: next } } });
+  };
+  const resetCity = () => {
+    const rest = { ...c.cityTariffs };
+    delete rest[scope];
+    setC({ ...c, cityTariffs: rest });
   };
   return (
     <div className="space-y-4">
       <div className={card}>
         <div className="font-bold mb-3">Цены тарифов (сом)</div>
+        <div className="flex flex-wrap items-center gap-2 mb-3">
+          <select className={`${input} max-w-xs`} value={scope} onChange={(e) => setScope(e.target.value)} aria-label="Город для цен">
+            <option value="">Все города (общие цены)</option>
+            {SETTLEMENT_NAMES.map((n) => (
+              <option key={n} value={n}>{n}{c.cityTariffs[n] ? ' • свои цены' : ''}</option>
+            ))}
+          </select>
+          {scope && c.cityTariffs[scope] && <button className={btn} onClick={resetCity}>Вернуть общие цены</button>}
+        </div>
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">
           {APP_TARIFFS.map((t) => {
-            const p = c.tariffs[t.id];
+            const p = shown(t.id);
             return (
               <div key={t.id} className="flex items-center gap-2">
                 <span className="w-32 text-sm">{t.name}</span>
-                <input className={input} title="Посадка" value={p?.baseSom ?? t.base} onChange={(e) => setT(t.id, 'baseSom', num(e.target.value))} />
-                <input className={input} title="За км" value={p?.perKmSom ?? t.perKm} onChange={(e) => setT(t.id, 'perKmSom', num(e.target.value))} />
+                <input className={input} title="Посадка" value={p.baseSom} onChange={(e) => setT(t.id, 'baseSom', num(e.target.value))} />
+                <input className={input} title="За км" value={p.perKmSom} onChange={(e) => setT(t.id, 'perKmSom', num(e.target.value))} />
               </div>
             );
           })}

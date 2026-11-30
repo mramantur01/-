@@ -619,13 +619,13 @@ export default function App() {
     (siteId: string, fallbackBase: number, fallbackPerKm: number) => {
       const appId = SITE_TO_APP_TARIFF[siteId];
       const def = APP_TARIFFS.find((x) => x.id === appId);
-      const cfg = appId ? appConfig.tariffs[appId] : undefined;
+      const cfg = appId ? appConfig.cityTariffs[currentCity.name.ru]?.[appId] ?? appConfig.tariffs[appId] : undefined;
       return {
         base: cfg?.baseSom ?? def?.base ?? fallbackBase,
         perKm: cfg?.perKmSom ?? def?.perKm ?? fallbackPerKm
       };
     },
-    [appConfig]
+    [appConfig, currentCity]
   );
   // Bonus points and KG One are not live yet: no fake discounts.
   const plusDiscount = 0;

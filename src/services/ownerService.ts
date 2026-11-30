@@ -266,6 +266,7 @@ export async function setDriverBlocked(uid: string, blocked: boolean): Promise<v
 export interface DriverBalance {
   trips: number;
   commissionSom: number;
+  intercityCommissionSom: number;
   cardPayoutSom: number;
   bonusSom: number;
   paidSom: number;
@@ -297,10 +298,19 @@ export async function fetchDriverBalance(uid: string, cfg: AppConfig): Promise<D
   });
   const bonusDays =
     cfg.goalTrips > 0 && cfg.goalBonusSom > 0 ? Object.values(perDay).filter((n) => n >= cfg.goalTrips).length : 0;
+  // Seats sold on the driver's own intercity trips: charged after departure, cancelled trips are free.
+  const intercity = await getDocs(query(collection(db, 'intercity_trips'), where('driverId', '==', uid), limit(2000)));
+  let intercityCommission = 0;
+  intercity.docs.forEach((d) => {
+    const t = d.data();
+    if (t.status === 'cancelled' || !t.departureAt?.toMillis || t.departureAt.toMillis() > Date.now()) return;
+    const gross = Math.max(0, (Number(t.seatsTotal) || 0) - (Number(t.seatsLeft) || 0)) * (Number(t.pricePerSeat) || 0);
+    intercityCommission += gross - driverNet(gross, cfg.commissionPercent);
+  });
   const paidSnap = await getDoc(doc(db, 'driver_balances', uid));
   const paid = Number(paidSnap.data()?.paidSom) || 0;
   const bonus = bonusDays * cfg.goalBonusSom;
-  return { trips, commissionSom: commission, cardPayoutSom: cardPayout, bonusSom: bonus, paidSom: paid, debtSom: commission - cardPayout - bonus - paid, cancelled };
+  return { trips, commissionSom: commission, intercityCommissionSom: intercityCommission, cardPayoutSom: cardPayout, bonusSom: bonus, paidSom: paid, debtSom: commission + intercityCommission - cardPayout - bonus - paid, cancelled };
 }
 
 export async function addDriverPayment(uid: string, amountSom: number): Promise<void> {
@@ -311,6 +321,8 @@ export async function addDriverPayment(uid: string, amountSom: number): Promise<
 export interface AppConfig {
   commissionPercent: number;
   tariffs: Record<string, { baseSom: number; perKmSom: number }>;
+  /** Prices that differ in one city: city name -> tariff id -> price. */
+  cityTariffs: Record<string, Record<string, { baseSom: number; perKmSom: number }>>;
   promoCode: string;
   promoPercent: number;
   promoActive: boolean;
@@ -324,6 +336,7 @@ export interface AppConfig {
 export const DEFAULT_CONFIG: AppConfig = {
   commissionPercent: 14,
   tariffs: {},
+  cityTariffs: {},
   promoCode: '',
   promoPercent: 0,
   promoActive: false,
@@ -354,6 +367,7 @@ export function watchConfig(onData: (c: AppConfig) => void) {
       onData({
         commissionPercent: Number(d.commissionPercent) || 14,
         tariffs: d.tariffs || {},
+        cityTariffs: d.cityTariffs || {},
         promoCode: d.promoCode || '',
         promoPercent: Number(d.promoPercent) || 0,
         promoActive: d.promoActive === true,
@@ -375,6 +389,12 @@ export async function saveConfig(c: AppConfig): Promise<void> {
     tariffs: Object.fromEntries(
       Object.entries(c.tariffs).map(([id, p]) => [id, { baseSom: clamp(p.baseSom, 0, 5000), perKmSom: clamp(p.perKmSom, 0, 500) }])
     ),
+    cityTariffs: Object.fromEntries(
+      Object.entries(c.cityTariffs || {}).map(([city, list]) => [
+        city,
+        Object.fromEntries(Object.entries(list).map(([id, p]) => [id, { baseSom: clamp(p.baseSom, 0, 5000), perKmSom: clamp(p.perKmSom, 0, 500) }]))
+      ])
+    ),
     promoCode: (c.promoCode || '').trim().toUpperCase().slice(0, 20),
     promoPercent: clamp(c.promoPercent, 0, 90),
     promoActive: Boolean(c.promoActive && c.promoCode),
@@ -385,6 +405,46 @@ export async function saveConfig(c: AppConfig): Promise<void> {
     debtLimitSom: clamp(c.debtLimitSom, 0, 1000000),
     updatedAt: serverTimestamp()
   });
+}
+
+// ---------- live cars (driver_locations) ----------
+export interface DriverLocation {
+  id: string;
+  lat: number;
+  lng: number;
+  city: string;
+  name: string;
+  car: string;
+  plate: string;
+  busy: boolean;
+  updatedAt: number;
+}
+
+/** Cars that stopped reporting for 3 minutes are hidden. */
+export const STALE_AFTER_MS = 3 * 60_000;
+
+export function watchDriverLocations(onData: (cars: DriverLocation[]) => void) {
+  return onSnapshot(
+    query(collection(db, 'driver_locations'), limit(500)),
+    (s) =>
+      onData(
+        s.docs.map((d) => {
+          const v = d.data();
+          return {
+            id: d.id,
+            lat: Number(v.lat),
+            lng: Number(v.lng),
+            city: v.city || '',
+            name: v.name || '',
+            car: v.car || '',
+            plate: v.plate || '',
+            busy: v.busy === true,
+            updatedAt: v.updatedAt?.toMillis ? v.updatedAt.toMillis() : Date.now()
+          };
+        })
+      ),
+    () => onData([])
+  );
 }
 
 // ---------- support ----------
