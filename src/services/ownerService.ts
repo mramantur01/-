@@ -171,6 +171,7 @@ export const PHOTO_TITLES: Record<string, string> = {
   selfie_passport: 'Селфи с паспортом',
   license: 'Права — лицевая',
   license_back: 'Права — обратная',
+  tech_passport: 'Техпаспорт',
   insurance: 'ОСАГО',
   no_criminal: 'Справка о несудимости',
   car_front: 'Авто спереди',
