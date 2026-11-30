@@ -633,6 +633,13 @@ const DriversTab: React.FC<{ drivers: DriverRow[]; cfg: AppConfig }> = ({ driver
 };
 
 // ------------------------------------------------------------------ prices
+// Same keys and names as OrderOptions in the app.
+const ORDER_OPTIONS: [string, string][] = [
+  ['schedule', 'Заказ на другое время'], ['comment', 'Комментарий водителю'], ['speed', 'Скорость подачи'],
+  ['prefs', 'Пожелания (тихо, багаж, животные)'], ['access', 'Помощь водителя'], ['other', 'Заказ другому человеку'],
+  ['stop', 'Остановка по пути'], ['breakdown', 'Детализация цены и промокод']
+];
+
 const PricesTab: React.FC<{ cfg: AppConfig }> = ({ cfg }) => {
   const [c, setC] = useState<AppConfig>(cfg);
   const [msg, setMsg] = useState<string | null>(null);
@@ -700,6 +707,21 @@ const PricesTab: React.FC<{ cfg: AppConfig }> = ({ cfg }) => {
           <label className="text-sm flex items-center gap-2 mt-2">
             <input type="checkbox" checked={c.promoActive} onChange={(e) => setC({ ...c, promoActive: e.target.checked })} /> Промокод включён
           </label>
+        </div>
+      </div>
+      <div className={card}>
+        <div className="font-bold mb-2">Страница заказа в приложении: что видят пассажиры</div>
+        <div className="grid sm:grid-cols-2 gap-2">
+          {ORDER_OPTIONS.map(([key, title]) => (
+            <label key={key} className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={!c.hiddenOptions.includes(key)}
+                onChange={(e) => setC({ ...c, hiddenOptions: e.target.checked ? c.hiddenOptions.filter((k) => k !== key) : [...c.hiddenOptions, key] })}
+              />
+              {title}
+            </label>
+          ))}
         </div>
       </div>
       {msg && <div className="p-3 rounded-xl bg-emerald-50 text-emerald-800 text-sm">{msg}</div>}

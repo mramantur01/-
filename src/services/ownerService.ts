@@ -323,6 +323,8 @@ export interface AppConfig {
   tariffs: Record<string, { baseSom: number; perKmSom: number }>;
   /** Prices that differ in one city: city name -> tariff id -> price. */
   cityTariffs: Record<string, Record<string, { baseSom: number; perKmSom: number }>>;
+  /** Order page extras switched off in the app (same keys as OrderOptions). */
+  hiddenOptions: string[];
   promoCode: string;
   promoPercent: number;
   promoActive: boolean;
@@ -337,6 +339,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   commissionPercent: 14,
   tariffs: {},
   cityTariffs: {},
+  hiddenOptions: [],
   promoCode: '',
   promoPercent: 0,
   promoActive: false,
@@ -368,6 +371,7 @@ export function watchConfig(onData: (c: AppConfig) => void) {
         commissionPercent: Number(d.commissionPercent) || 14,
         tariffs: d.tariffs || {},
         cityTariffs: d.cityTariffs || {},
+        hiddenOptions: Array.isArray(d.hiddenOptions) ? d.hiddenOptions : [],
         promoCode: d.promoCode || '',
         promoPercent: Number(d.promoPercent) || 0,
         promoActive: d.promoActive === true,
@@ -395,6 +399,7 @@ export async function saveConfig(c: AppConfig): Promise<void> {
         Object.fromEntries(Object.entries(list).map(([id, p]) => [id, { baseSom: clamp(p.baseSom, 0, 5000), perKmSom: clamp(p.perKmSom, 0, 500) }]))
       ])
     ),
+    hiddenOptions: (c.hiddenOptions || []).slice(0, 20),
     promoCode: (c.promoCode || '').trim().toUpperCase().slice(0, 20),
     promoPercent: clamp(c.promoPercent, 0, 90),
     promoActive: Boolean(c.promoActive && c.promoCode),
