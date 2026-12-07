@@ -26,7 +26,7 @@
 <main>
   <a href="/" class="small">← KG Taxi</a>
   <h1>KG Taxi для Android</h1>
-  <p class="muted">Такси и межгород по Кыргызстану. Приложение для пассажиров и водителей.</p>
+  <p class="muted" id="lead">Такси, еда и межгород по Кыргызстану. Приложение для пассажиров.</p>
 
   <div class="warn" id="inapp">
     Вы открыли ссылку внутри мессенджера. Отсюда приложение не установится.<br>
@@ -54,6 +54,12 @@
   <div class="card">
     <a class="btn" id="dl" href="/kgtaxi.apk" download="KG-Taxi.apk">Скачать приложение (25 МБ)</a>
     <p class="small" style="margin-top:10px"><span id="verLine" style="display:none">Версия <span id="ver"></span> • </span>Android 7 и новее</p>
+  </div>
+
+  <div class="card" id="otherApp">
+    <b>Вы водитель или курьер?</b>
+    <p class="small">Для работы есть отдельное приложение «KG Taxi Водитель».</p>
+    <a class="btn alt" href="/download.html?app=driver">Скачать KG Taxi Водитель</a>
   </div>
 
   <div class="card">
@@ -94,10 +100,22 @@
     var android = /Android/i.test(ua);
     // iPadOS reports itself as a Mac with a touch screen; "?ios=1" shows the iPhone page for checking.
     var ios = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) || /[?&]ios=1/.test(location.search);
+    var driver = /[?&]app=driver/.test(location.search);
     if (inApp && android) {
       document.getElementById('inapp').style.display = 'block';
       document.getElementById('chrome').href =
-        'intent://' + location.host + '/download.html#Intent;scheme=https;package=com.android.chrome;end';
+        'intent://' + location.host + '/download.html' + (driver ? '?app=driver' : '') + '#Intent;scheme=https;package=com.android.chrome;end';
+    }
+    if (driver && !ios) {
+      document.title = 'Скачать KG Taxi Водитель';
+      document.querySelector('h1').textContent = 'KG Taxi Водитель';
+      document.getElementById('lead').textContent = 'Приложение для водителей и курьеров KG Taxi. Пассажирам нужно обычное приложение KG Taxi.';
+      var dl = document.getElementById('dl');
+      dl.href = '/kgtaxi-driver.apk';
+      dl.setAttribute('download', 'KG-Taxi-Driver.apk');
+      dl.textContent = 'Скачать KG Taxi Водитель (25 МБ)';
+      document.querySelector('#androidOnly ol li:nth-child(2) b').textContent = 'KG-Taxi-Driver.apk';
+      document.getElementById('otherApp').innerHTML = '<b>Вы пассажир?</b><a class="btn alt" href="/download.html">Скачать KG Taxi</a>';
     }
     if (ios) {
       document.getElementById('iosOnly').style.display = 'block';
@@ -105,7 +123,7 @@
       document.querySelector('h1').textContent = 'KG Taxi для iPhone';
       document.title = 'Установить KG Taxi на iPhone';
     }
-    fetch('/version.json', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (v) {
+    fetch(driver ? '/version-driver.json' : '/version.json', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (v) {
       if (v && v.versionName) {
         document.getElementById('ver').textContent = v.versionName;
         document.getElementById('verLine').style.display = 'inline';
