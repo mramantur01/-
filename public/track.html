@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Поездка KG Taxi</title>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #10302f; background: #eef9fa; }
+  #map { position: absolute; inset: 0 0 auto 0; height: 62%; }
+  .panel { position: absolute; left: 0; right: 0; bottom: 0; top: 60%; background: #fff; border-radius: 22px 22px 0 0;
+           box-shadow: 0 -4px 18px rgba(0,0,0,.12); padding: 18px 18px 24px; overflow: auto; }
+  .status { font-size: 22px; font-weight: 800; margin: 0 0 4px; }
+  .eta { color: #00838f; font-weight: 700; font-size: 16px; }
+  .row { margin-top: 12px; font-size: 15px; }
+  .label { color: #5b7a7c; font-size: 13px; }
+  .car { margin-top: 14px; background: #e0f7fa; border-radius: 14px; padding: 12px 14px; font-weight: 700; }
+  .plate { display: inline-block; background: #fff; border: 2px solid #10302f; border-radius: 6px; padding: 1px 8px; margin-left: 6px; font-family: monospace; }
+  .small { color: #5b7a7c; font-size: 12px; margin-top: 14px; }
+  .sos { display: block; margin-top: 14px; text-align: center; background: #c62828; color: #fff; text-decoration: none; padding: 12px; border-radius: 14px; font-weight: 700; }
+  .pin { width: 30px; height: 30px; border-radius: 50%; color: #fff; font-weight: 800; display: flex; align-items: center; justify-content: center; border: 3px solid #fff; box-shadow: 0 2px 6px rgba(0,0,0,.3); }
+  .carpin { width: 34px; height: 34px; border-radius: 50%; background: #00838f; border: 3px solid #fff; box-shadow: 0 2px 8px rgba(0,0,0,.35); display: flex; align-items: center; justify-content: center; font-size: 18px; }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div class="panel">
+  <p class="status" id="status">Загружаем поездку…</p>
+  <div class="eta" id="eta"></div>
+  <div class="car" id="car" style="display:none"></div>
+  <div class="row"><div class="label">Откуда</div><div id="from">—</div></div>
+  <div class="row"><div class="label">Куда</div><div id="to">—</div></div>
+  <a class="sos" href="tel:112">Что-то не так? Звонок 112</a>
+  <div class="small" id="updated"></div>
+  <div class="small">Страница обновляется сама. Её видит только тот, у кого есть эта ссылка.</div>
+</div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script>
+(function () {
+  var PROJECT = "gen-lang-client-0409944414";
+  var DB = "ai-studio-android-kgtaxi-68b2dabe-46af-41b4-a972-626508d00f13";
+  var token = new URLSearchParams(location.search).get("t") || "";
+  var statusText = {
+    SEARCHING: "Ищем водителя",
+    BOOKED: "Водитель назначен на время",
+    ASSIGNED: "Водитель едет к пассажиру",
+    ARRIVED: "Водитель на месте",
+    IN_PROGRESS: "В пути",
+    COMPLETED: "Поездка завершена",
+    CANCELLED: "Поездка отменена"
+  };
+  var map = L.map("map", { zoomControl: false }).setView([42.87, 74.59], 13);
+  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(map);
+  function pinIcon(text, color) {
+    return L.divIcon({ className: "", html: '<div class="pin" style="background:' + color + '">' + text + "</div>", iconSize: [30, 30], iconAnchor: [15, 15] });
+  }
+  var carIcon = L.divIcon({ className: "", html: '<div class="carpin">🚕</div>', iconSize: [34, 34], iconAnchor: [17, 17] });
+  var a = null, b = null, car = null, fitted = false;
+
+  function val(f, k) {
+    var v = f[k]; if (!v) return null;
+    if ("stringValue" in v) return v.stringValue;
+    if ("doubleValue" in v) return v.doubleValue;
+    if ("integerValue" in v) return Number(v.integerValue);
+    if ("timestampValue" in v) return v.timestampValue;
+    return null;
+  }
+  function setText(id, s) { document.getElementById(id).textContent = s; }
+
+  function render(f) {
+    var st = val(f, "status") || "";
+    setText("status", statusText[st] || st);
+    var eta = val(f, "etaMin");
+    setText("eta", st === "ASSIGNED" && eta > 0 ? "Подача примерно через " + eta + " мин" : "");
+    setText("from", val(f, "pickupAddress") || "—");
+    setText("to", val(f, "dropoffAddress") || "—");
+    var name = val(f, "driverName"), carName = val(f, "driverCar"), plate = val(f, "driverPlate");
+    var carBox = document.getElementById("car");
+    if (carName || name) {
+      carBox.style.display = "block";
+      carBox.textContent = [name, carName].filter(Boolean).join(" • ");
+      if (plate) { var p = document.createElement("span"); p.className = "plate"; p.textContent = plate; carBox.appendChild(p); }
+    }
+    var up = val(f, "updatedAt");
+    if (up) setText("updated", "Обновлено: " + new Date(up).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }));
+    var pa = [val(f, "pickupLat"), val(f, "pickupLng")], pb = [val(f, "dropoffLat"), val(f, "dropoffLng")];
+    if (pa[0] != null) { if (!a) a = L.marker(pa, { icon: pinIcon("A", "#00838f") }).addTo(map); else a.setLatLng(pa); }
+    if (pb[0] != null) { if (!b) b = L.marker(pb, { icon: pinIcon("B", "#10302f") }).addTo(map); else b.setLatLng(pb); }
+    var dl = val(f, "driverLat"), dg = val(f, "driverLng");
+    if (dl != null && dg != null && st !== "COMPLETED" && st !== "CANCELLED") {
+      if (!car) car = L.marker([dl, dg], { icon: carIcon }).addTo(map); else car.setLatLng([dl, dg]);
+    }
+    if (!fitted) {
+      var pts = [pa, pb].concat(car ? [[dl, dg]] : []).filter(function (p) { return p[0] != null; });
+      if (pts.length) { map.fitBounds(pts, { padding: [40, 40], maxZoom: 15 }); fitted = true; }
+    }
+    return st;
+  }
+
+  function load() {
+    if (token.length < 20) { setText("status", "Ссылка неполная"); return; }
+    var url = "https://firestore.googleapis.com/v1/projects/" + PROJECT + "/databases/" + DB + "/documents/ride_shares/" + encodeURIComponent(token);
+    fetch(url).then(function (r) {
+      if (r.status === 404) { setText("status", "Поездка ещё не началась или ссылка устарела"); return null; }
+      if (!r.ok) throw new Error(r.status);
+      return r.json();
+    }).then(function (doc) {
+      if (!doc) { setTimeout(load, 10000); return; }
+      var st = render(doc.fields || {});
+      if (st !== "COMPLETED" && st !== "CANCELLED") setTimeout(load, 10000);
+    }).catch(function () {
+      setText("updated", "Нет связи, пробуем снова…");
+      setTimeout(load, 15000);
+    });
+  }
+  load();
+})();
+</script>
+</body>
+</html>
