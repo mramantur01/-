@@ -58,8 +58,8 @@
 
   <div class="card" id="otherApp">
     <b>Вы водитель или курьер?</b>
-    <p class="small">Для работы есть отдельное приложение «KG Taxi Водитель».</p>
-    <a class="btn alt" href="/download.html?app=driver">Скачать KG Taxi Водитель</a>
+    <p class="small">Для работы есть отдельное приложение «KG Водитель».</p>
+    <a class="btn alt" href="/download.html?app=driver">Скачать KG Водитель</a>
   </div>
 
   <div class="card">
@@ -107,13 +107,13 @@
         'intent://' + location.host + '/download.html' + (driver ? '?app=driver' : '') + '#Intent;scheme=https;package=com.android.chrome;end';
     }
     if (driver && !ios) {
-      document.title = 'Скачать KG Taxi Водитель';
-      document.querySelector('h1').textContent = 'KG Taxi Водитель';
+      document.title = 'Скачать KG Водитель';
+      document.querySelector('h1').textContent = 'KG Водитель';
       document.getElementById('lead').textContent = 'Приложение для водителей и курьеров KG Taxi. Пассажирам нужно обычное приложение KG Taxi.';
       var dl = document.getElementById('dl');
       dl.href = '/kgtaxi-driver.apk';
       dl.setAttribute('download', 'KG-Taxi-Driver.apk');
-      dl.textContent = 'Скачать KG Taxi Водитель (25 МБ)';
+      dl.textContent = 'Скачать KG Водитель (25 МБ)';
       document.querySelector('#androidOnly ol li:nth-child(2) b').textContent = 'KG-Taxi-Driver.apk';
       document.getElementById('otherApp').innerHTML = '<b>Вы пассажир?</b><a class="btn alt" href="/download.html">Скачать KG Taxi</a>';
     }
