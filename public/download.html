@@ -20,6 +20,9 @@
   summary { font-weight: 600; cursor: pointer; }
   details p { margin: 8px 0 0; font-size: 15px; }
   .small { font-size: 13px; color: #666; }
+  table.prices { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 15px; }
+  table.prices th { text-align: left; font-size: 13px; color: #666; font-weight: 600; padding: 4px 0; }
+  table.prices td { padding: 6px 0; border-top: 1px solid #eee; }
 </style>
 </head>
 <body>
@@ -60,6 +63,31 @@
     <b>Вы водитель или курьер?</b>
     <p class="small">Для работы есть отдельное приложение «KG Водитель».</p>
     <a class="btn alt" href="/download.html?app=driver">Скачать KG Водитель</a>
+  </div>
+
+  <div class="card" id="prices">
+    <b>Цены</b>
+    <p class="small">Примерные цены по Бишкеку. Точную цену приложение покажет до заказа. Ночью и в праздники может быть надбавка.</p>
+    <table class="prices">
+      <tr><th>Такси</th><th>Посадка</th><th>За км</th></tr>
+      <tr><td>Эконом</td><td>90 сом</td><td>20 сом</td></tr>
+      <tr><td>Эконом+</td><td>110 сом</td><td>23 сом</td></tr>
+      <tr><td>Комфорт</td><td>130 сом</td><td>26 сом</td></tr>
+      <tr><td>Минивэн</td><td>190 сом</td><td>32 сом</td></tr>
+      <tr><td>Бизнес</td><td>250 сом</td><td>42 сом</td></tr>
+    </table>
+    <table class="prices">
+      <tr><th>Межгород</th><th colspan="2">За место</th></tr>
+      <tr><td>Бишкек — Токмок</td><td colspan="2">от 250 сом</td></tr>
+      <tr><td>Бишкек — Балыкчы</td><td colspan="2">от 500 сом</td></tr>
+      <tr><td>Бишкек — Чолпон-Ата</td><td colspan="2">от 750 сом</td></tr>
+      <tr><td>Бишкек — Талас</td><td colspan="2">от 900 сом</td></tr>
+      <tr><td>Бишкек — Нарын</td><td colspan="2">от 1000 сом</td></tr>
+      <tr><td>Бишкек — Каракол</td><td colspan="2">от 1100 сом</td></tr>
+      <tr><td>Бишкек — Джалал-Абад</td><td colspan="2">от 2000 сом</td></tr>
+      <tr><td>Бишкек — Ош</td><td colspan="2">от 2200 сом</td></tr>
+      <tr><td>Ош — Джалал-Абад</td><td colspan="2">от 450 сом</td></tr>
+    </table>
   </div>
 
   <div class="card">
@@ -115,6 +143,7 @@
       dl.setAttribute('download', 'KG-Taxi-Driver.apk');
       dl.textContent = 'Скачать KG Водитель (25 МБ)';
       document.querySelector('#androidOnly ol li:nth-child(2) b').textContent = 'KG-Taxi-Driver.apk';
+      document.getElementById('prices').style.display = 'none';
       document.getElementById('otherApp').innerHTML = '<b>Вы пассажир?</b><a class="btn alt" href="/download.html">Скачать KG Taxi</a>';
     }
     if (ios) {

@@ -130,6 +130,9 @@ export default function App() {
   const [lang, setLang] = useState<Language>('ru');
   const [selectedCityId, setSelectedCityId] = useState<CityId>('bishkek');
   const [appMode, setAppMode] = useState<'passenger' | 'driver' | 'dispatcher'>('passenger');
+  const [appBannerClosed, setAppBannerClosed] = useState<boolean>(() => {
+    try { return localStorage.getItem('kg_app_banner_closed') === '1'; } catch { return false; }
+  });
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
   const [isQrModalOpen, setIsQrModalOpen] = useState(false);
@@ -1502,6 +1505,21 @@ export default function App() {
         soundEnabled={soundEnabled}
         onToggleSound={() => setSoundEnabled((prev) => !prev)}
       />
+
+      {/* Download the Android app + prices */}
+      {appMode === 'passenger' && !appBannerClosed && (
+        <div className="flex items-center gap-2 px-3 py-2 bg-[#00838f] text-white text-xs sm:text-sm z-40">
+          <span className="flex-1 font-semibold leading-tight">KG Taxi для Android<span className="hidden sm:inline"> · такси от 90 сом, межгород от 250 сом за место</span></span>
+          <a href="/download.html#prices" className="px-3 py-1.5 rounded-full bg-white/15 font-semibold whitespace-nowrap">Цены</a>
+          <a href="/download.html" className="px-3 py-1.5 rounded-full bg-white text-[#00838f] font-bold whitespace-nowrap">Скачать</a>
+          <button
+            type="button"
+            aria-label="Закрыть"
+            onClick={() => { setAppBannerClosed(true); try { localStorage.setItem('kg_app_banner_closed', '1'); } catch { /* private mode */ } }}
+            className="px-2 text-white/80"
+          >×</button>
+        </div>
+      )}
 
       {/* Subtle Toast Feedback */}
       {toastMessage && (
