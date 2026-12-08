@@ -137,10 +137,11 @@ export const demoCandidates = () => ['+996 700 000 001'];
 
 export const demoBalance = (uid: string) => {
   const i = Number(uid.replace('demo-d', '')) || 0;
-  const commission = i % 5 === 0 ? 150 + (i % 7) * 120 : 0;
   const trips = 8 + ((i * 13) % 47);
   const park = i < 42 ? trips * 6 : i < 60 ? trips * 4 : 0;
-  return { trips, commissionSom: commission, intercityCommissionSom: 0, cardPayoutSom: 0, bonusSom: 0, paidSom: commission ? 0 : park, taxSom: 0, parkSom: park, parkOpenSom: park, debtSom: commission + (commission ? park : 0), cancelled: i % 4 };
+  // Money put in advance and not yet spent; every fifth example account is empty.
+  const left = i % 5 === 0 ? 0 : 100 + (i % 9) * 150;
+  return { trips, commissionSom: 0, intercityCommissionSom: 0, cardPayoutSom: 0, bonusSom: 0, paidSom: park + left, taxSom: 0, parkSom: park, parkOpenSom: park, debtSom: left ? -left : 0, cancelled: i % 4 };
 };
 
 export const demoApplications = () => [

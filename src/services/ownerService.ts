@@ -567,7 +567,20 @@ export async function fetchDriverBalance(uid: string, cfg: AppConfig, taxPeriods
 
 export async function addDriverPayment(uid: string, amountSom: number): Promise<void> {
   refuseDemo(uid);
-  await setDoc(doc(db, 'driver_balances', uid), { paidSom: increment(Math.round(amountSom)), updatedAt: serverTimestamp() }, { merge: true });
+  const sum = Math.round(amountSom);
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'driver_balances', uid), { paidSom: increment(sum), updatedAt: serverTimestamp() }, { merge: true });
+  // One line per payment, so the owner can see when money came in.
+  batch.set(doc(collection(db, 'driver_balances', uid, 'topups')), { amountSom: sum, createdAt: serverTimestamp() });
+  await batch.commit();
+}
+
+export interface Topup { amountSom: number; createdAt: number }
+
+export async function fetchTopups(uid: string): Promise<Topup[]> {
+  if (isDemoId(uid)) return [];
+  const snap = await getDocs(query(collection(db, 'driver_balances', uid, 'topups'), orderBy('createdAt', 'desc'), limit(100)));
+  return snap.docs.map((d) => ({ amountSom: Number(d.data().amountSom) || 0, createdAt: d.data().createdAt?.toMillis?.() || 0 }));
 }
 
 // ---------- prices and settings (config/app) ----------
@@ -586,6 +599,8 @@ export interface AppConfig {
   goalTrips: number;
   goalBonusSom: number;
   debtLimitSom: number;
+  /** Drivers pay in advance: an empty account gets no orders. */
+  prepaid: boolean;
   /** Where drivers send the commission. */
   payPhone: string;
   payName: string;
@@ -608,6 +623,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   goalTrips: 0,
   goalBonusSom: 0,
   debtLimitSom: 0,
+  prepaid: false,
   payPhone: '',
   payName: '',
   extra: {}
@@ -643,6 +659,7 @@ export function watchConfig(onData: (c: AppConfig) => void) {
         goalTrips: Number(d.goalTrips) || 0,
         goalBonusSom: Number(d.goalBonusSom) || 0,
         debtLimitSom: Number(d.debtLimitSom) || 0,
+        prepaid: d.prepaid === true,
         payPhone: d.payPhone || '',
         payName: d.payName || '',
         extra: Object.fromEntries(EXTRA_KEYS.filter((k) => typeof d[k] === 'number').map((k) => [k, d[k]]))
@@ -675,6 +692,7 @@ export async function saveConfig(c: AppConfig): Promise<void> {
     goalBonusSom: clamp(c.goalBonusSom, 0, 100000),
     debtLimitSom: clamp(c.debtLimitSom, 0, 1000000),
     ...c.extra,
+    ...(c.prepaid ? { prepaid: true } : {}),
     ...(c.payPhone.trim() ? { payPhone: c.payPhone.trim().slice(0, 20) } : {}),
     ...(c.payName.trim() ? { payName: c.payName.trim().slice(0, 60) } : {}),
     updatedAt: serverTimestamp()

@@ -367,6 +367,7 @@ export const ParkPanel: React.FC<{ parkId: string; onExit: () => void; asOwner?:
   const waitingSos = alarms.filter((a) => !a.resolved).length;
   const earned = money.carriedSom + earnedBy(drivers, bal, parkId);
   const debt = drivers.reduce((n, d) => n + Math.max(0, bal[d.uid]?.debtSom || 0), 0);
+  const emptyAccounts = drivers.filter((d) => bal[d.uid] !== undefined && bal[d.uid].debtSom >= 0).length;
   const percent = currentPercent(rates);
   const nameOf = (uid: string) => drivers.find((d) => d.uid === uid);
 
@@ -391,10 +392,10 @@ export const ParkPanel: React.FC<{ parkId: string; onExit: () => void; asOwner?:
   const downloadReport = () => {
     // A leading = + - @ would run as a formula in Excel.
     const cell = (v: string | number) => `"${String(v).replace(/^[=+\-@]/, "'$&").replace(/"/g, '""')}"`;
-    const head = ['Водитель', 'Машина', 'Номер', 'Поездок', ...(can('earnings') ? ['Ваша доля, сом'] : []), ...(can('debts') ? ['Долг, сом'] : [])];
+    const head = ['Водитель', 'Машина', 'Номер', 'Поездок', ...(can('earnings') ? ['Ваша доля, сом'] : []), ...(can('debts') ? [cfg.prepaid ? 'На счету, сом' : 'Долг, сом'] : [])];
     const lines = drivers.map((d) => {
       const b = bal[d.uid];
-      return [d.name, d.car, d.plate, b?.trips ?? '', ...(can('earnings') ? [b?.parkOpenSom ?? ''] : []), ...(can('debts') ? [Math.max(0, b?.debtSom ?? 0)] : [])];
+      return [d.name, d.car, d.plate, b?.trips ?? '', ...(can('earnings') ? [b?.parkOpenSom ?? ''] : []), ...(can('debts') ? [cfg.prepaid ? (b ? 0 - b.debtSom : '') : Math.max(0, b?.debtSom ?? 0)] : [])];
     });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob(['\ufeff' + [head, ...lines].map((l) => l.map(cell).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
@@ -426,7 +427,9 @@ export const ParkPanel: React.FC<{ parkId: string; onExit: () => void; asOwner?:
         {seesDrivers && can('map') && <Kpi label="На линии" value={`${online.length} из ${drivers.length}`} note={`занято: ${online.filter((c) => c.busy).length}`} />}
         {seesDrivers && can('orders') && <Kpi label="Поездок сегодня" value={today.length} note={som(today.reduce((n, r) => n + r.priceSom, 0))} />}
         {can('earnings') && <Kpi label="Начислено парку" value={som(earned)} note={`ваш процент: ${percent}%`} />}
-        {seesDrivers && can('debts') && <Kpi label="Долги водителей" value={som(debt)} note="перед сервисом" warn={debt > 0} />}
+        {seesDrivers && can('debts') && (cfg.prepaid
+          ? <Kpi label="Пустые счета" value={emptyAccounts} note="им заказы не приходят" warn={emptyAccounts > 0} />
+          : <Kpi label="Долги водителей" value={som(debt)} note="перед сервисом" warn={debt > 0} />)}
       </div>
       {msg && <div className="p-3 rounded-xl bg-emerald-50 text-emerald-800 text-sm">{msg}</div>}
       {park && tabs.length === 0 && <div className={`${card} text-sm text-neutral-500`}>Владелец пока не открыл вам ни одного раздела.</div>}
@@ -478,7 +481,9 @@ export const ParkPanel: React.FC<{ parkId: string; onExit: () => void; asOwner?:
                   })}
                 </div>
                 <div className="flex flex-col items-end gap-1">
-                  {can('debts') && <div className={`font-black ${b && b.debtSom > 0 ? 'text-red-700' : 'text-emerald-700'}`}>{b ? (b.debtSom > 0 ? `долг ${som(b.debtSom)}` : 'без долга') : '…'}</div>}
+                  {can('debts') && (cfg.prepaid
+                    ? <div className={`font-black ${b && b.debtSom >= 0 ? 'text-red-700' : 'text-emerald-700'}`}>{b ? `на счету ${som(0 - b.debtSom)}` : '…'}</div>
+                    : <div className={`font-black ${b && b.debtSom > 0 ? 'text-red-700' : 'text-emerald-700'}`}>{b ? (b.debtSom > 0 ? `долг ${som(b.debtSom)}` : 'без долга') : '…'}</div>)}
                   {d.payPhone && <a className={`${btn} !py-1`} href={telHref(d.payPhone)}>Позвонить</a>}
                   {can('tariffs') && <button className={`${btn} !py-1`} onClick={() => setTariffsFor(d)}>Тарифы</button>}
                   {can('block') && !d.blocked && (

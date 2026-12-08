@@ -29,7 +29,7 @@ import {
   deleteNews,
   fetchSosPeople,
   resolveSos,
-  addDriverPayment,
+  addDriverPayment, fetchTopups, type Topup,
   approveApplication,
   assignDriver,
   cancelOwnRide,
@@ -1220,7 +1220,16 @@ const DriversTab: React.FC<{ drivers: DriverRow[]; cfg: AppConfig; taxPeriods: T
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<'all' | 'debt' | 'blocked' | 'license'>('all');
   const [tariffsFor, setTariffsFor] = useState<DriverRow | null>(null);
-  const debtors = drivers.filter((d) => (bal[d.uid]?.debtSom || 0) > 0);
+  const [history, setHistory] = useState<{ driver: DriverRow; list: Topup[] | null } | null>(null);
+  const openHistory = (d: DriverRow) => {
+    setHistory({ driver: d, list: null });
+    fetchTopups(d.uid)
+      .then((list) => setHistory((h) => (h?.driver.uid === d.uid ? { driver: d, list } : h)))
+      .catch((e) => { setHistory(null); setMsg(e.message); });
+  };
+  // With accounts paid in advance the same filter shows who has nothing left.
+  const debtors = drivers.filter((d) => (cfg.prepaid ? bal[d.uid] !== undefined && bal[d.uid].debtSom >= 0 : (bal[d.uid]?.debtSom || 0) > 0));
+  const onAccounts = Object.values(bal).reduce((s, b) => s + Math.max(0, -b.debtSom), 0);
   const blocked = drivers.filter((d) => d.blocked);
   // Licences that have ended or end within two weeks.
   const licenseSoon = drivers.filter((d) => (daysLeft(d.taxiLicenseUntil) ?? 99) <= 14);
@@ -1234,11 +1243,13 @@ const DriversTab: React.FC<{ drivers: DriverRow[]; cfg: AppConfig; taxPeriods: T
       <input className={input} placeholder="🔍 Имя, телефон или номер машины" value={search} onChange={(e) => setSearch(e.target.value)} />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Chips
-          items={[['all', `Все (${drivers.length})`], ['debt', `Должники (${debtors.length})`], ['blocked', `Заблокированы (${blocked.length})`], ['license', `Лицензия кончается (${licenseSoon.length})`]]}
+          items={[['all', `Все (${drivers.length})`], ['debt', `${cfg.prepaid ? 'Пустой счёт' : 'Должники'} (${debtors.length})`], ['blocked', `Заблокированы (${blocked.length})`], ['license', `Лицензия кончается (${licenseSoon.length})`]]}
           value={filter}
           onChange={setFilter}
         />
-        <div className="text-sm">Общий долг: <b className={totalDebt > 0 ? 'text-red-700' : 'text-emerald-700'}>{som(totalDebt)}</b></div>
+        {cfg.prepaid
+          ? <div className="text-sm">На счетах: <b className="text-emerald-700">{som(onAccounts)}</b></div>
+          : <div className="text-sm">Общий долг: <b className={totalDebt > 0 ? 'text-red-700' : 'text-emerald-700'}>{som(totalDebt)}</b></div>}
       </div>
       {msg && <div className="p-3 rounded-xl bg-emerald-50 text-emerald-800 text-sm">{msg}</div>}
       {shown.length === 0 && <div className={`${card} text-sm text-neutral-500`}>Никого не нашлось.</div>}
@@ -1246,7 +1257,7 @@ const DriversTab: React.FC<{ drivers: DriverRow[]; cfg: AppConfig; taxPeriods: T
         {shown.map((d) => {
           const b = bal[d.uid];
           const car = cars.find((c) => c.id === d.uid);
-          const limitHit = b && cfg.debtLimitSom > 0 && b.debtSom > cfg.debtLimitSom;
+          const limitHit = !cfg.prepaid && b && cfg.debtLimitSom > 0 && b.debtSom > cfg.debtLimitSom;
           return (
             <div key={d.uid} className={card}>
               <div className="flex justify-between gap-3">
@@ -1270,8 +1281,11 @@ const DriversTab: React.FC<{ drivers: DriverRow[]; cfg: AppConfig; taxPeriods: T
                   <div className="text-xs text-neutral-500">поездок {b ? b.trips : '…'} • отмен {b ? b.cancelled : '…'}{b && b.taxSom > 0 ? ` • налог ${som(b.taxSom)}` : ''}{b && b.parkSom > 0 ? ` • доля парка ${som(b.parkSom)}` : ''}</div>
                 </div>
                 <div className="text-right">
-                  <div className="text-xs text-neutral-500">Долг</div>
-                  <div className={`text-xl font-black ${b && b.debtSom > 0 ? 'text-red-700' : 'text-emerald-700'}`}>{b ? (b.debtSom > 0 ? som(b.debtSom) : 'нет') : '…'}</div>
+                  <div className="text-xs text-neutral-500">{cfg.prepaid ? 'На счету' : 'Долг'}</div>
+                  {cfg.prepaid
+                    ? <div className={`text-xl font-black ${b && b.debtSom >= 0 ? 'text-red-700' : 'text-emerald-700'}`}>{b ? som(0 - b.debtSom) : '…'}</div>
+                    : <div className={`text-xl font-black ${b && b.debtSom > 0 ? 'text-red-700' : 'text-emerald-700'}`}>{b ? (b.debtSom > 0 ? som(b.debtSom) : 'нет') : '…'}</div>}
+                  {cfg.prepaid && b && b.debtSom >= 0 && <div className="text-xs text-red-700">пусто — заказы не приходят</div>}
                   {limitHit && <div className="text-xs text-red-700">выше лимита — на линию нельзя</div>}
                 </div>
               </div>
@@ -1296,7 +1310,10 @@ const DriversTab: React.FC<{ drivers: DriverRow[]; cfg: AppConfig; taxPeriods: T
                 </label>
               )}
               <div className="flex flex-wrap gap-2 mt-3">
-                {b && b.debtSom > 0 && <button className={btnDark} onClick={() => { setPay(d); setAmount(String(b.debtSom)); }}>Принять оплату</button>}
+                {cfg.prepaid
+                  ? <button className={btnDark} onClick={() => { setPay(d); setAmount(''); }}>Пополнить</button>
+                  : b && b.debtSom > 0 && <button className={btnDark} onClick={() => { setPay(d); setAmount(String(b.debtSom)); }}>Принять оплату</button>}
+                <button className={btn} onClick={() => openHistory(d)}>История</button>
                 <button className={btn} onClick={() => setTariffsFor(d)}>Тарифы</button>
                 {d.payPhone && <a className={btn} href={telHref(d.payPhone)}>Позвонить</a>}
                 <button
@@ -1317,8 +1334,8 @@ const DriversTab: React.FC<{ drivers: DriverRow[]; cfg: AppConfig; taxPeriods: T
       {pay && (
         <div className="fixed inset-0 z-[2000] bg-black/40 flex items-center justify-center p-4" onClick={() => setPay(null)}>
           <div className="bg-white rounded-2xl p-5 w-full max-w-sm space-y-3" onClick={(e) => e.stopPropagation()}>
-            <h3 className="font-black">Оплата от {pay.name}</h3>
-            <input className={input} inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value.replace(/\D/g, ''))} />
+            <h3 className="font-black">{cfg.prepaid ? `Пополнить счёт: ${pay.name}` : `Оплата от ${pay.name}`}</h3>
+            <input className={input} inputMode="numeric" autoFocus placeholder="Сколько сом получено" value={amount} onChange={(e) => setAmount(e.target.value.replace(/\D/g, ''))} />
             <div className="flex gap-2 justify-end">
               <button className={btn} onClick={() => setPay(null)}>Отмена</button>
               <button
@@ -1327,7 +1344,7 @@ const DriversTab: React.FC<{ drivers: DriverRow[]; cfg: AppConfig; taxPeriods: T
                 onClick={async () => {
                   try {
                     await addDriverPayment(pay.uid, Number(amount));
-                    setMsg(`Оплата ${amount} сом от ${pay.name} записана`);
+                    setMsg(cfg.prepaid ? `Счёт водителя ${pay.name} пополнен на ${amount} сом` : `Оплата ${amount} сом от ${pay.name} записана`);
                     setPay(null);
                     load();
                   } catch (e: any) { setMsg(e.message); }
@@ -1336,6 +1353,24 @@ const DriversTab: React.FC<{ drivers: DriverRow[]; cfg: AppConfig; taxPeriods: T
                 Записать
               </button>
             </div>
+          </div>
+        </div>
+      )}
+      {history && (
+        <div className="fixed inset-0 z-[2000] bg-black/40 flex items-center justify-center p-4" onClick={() => setHistory(null)}>
+          <div className="bg-white rounded-2xl p-5 w-full max-w-sm space-y-3" onClick={(e) => e.stopPropagation()}>
+            <h3 className="font-black">Поступления: {history.driver.name}</h3>
+            {history.list === null && <div className="text-sm text-neutral-500">Загрузка…</div>}
+            {history.list?.length === 0 && <div className="text-sm text-neutral-500">Записей пока нет. Здесь видны пополнения, сделанные после этого обновления.</div>}
+            <div className="max-h-80 overflow-y-auto">
+              {history.list?.map((t, i) => (
+                <div key={i} className="flex justify-between gap-2 py-2 border-t border-neutral-100 text-sm">
+                  <span>{fmt(t.createdAt)}</span>
+                  <b className="text-emerald-700 whitespace-nowrap">+{som(t.amountSom)}</b>
+                </div>
+              ))}
+            </div>
+            <div className="flex justify-end"><button className={btn} onClick={() => setHistory(null)}>Закрыть</button></div>
           </div>
         </div>
       )}
@@ -1419,9 +1454,16 @@ const PricesTab: React.FC<{ cfg: AppConfig; drivers: DriverRow[]; taxPeriods: Ta
       {section === 'money' && (
         <div className={`${card} grid sm:grid-cols-2 gap-3`}>
           <Field label="Комиссия сервиса, %" value={c.commissionPercent} onChange={(v) => setC({ ...c, commissionPercent: v })} />
-          <Field label="Макс. долг для выхода на линию, сом (0 — без лимита)" value={c.debtLimitSom} onChange={(v) => setC({ ...c, debtLimitSom: v })} />
+          <label className="sm:col-span-2 flex items-start gap-2 text-sm">
+            <input type="checkbox" className="mt-1" checked={c.prepaid} onChange={(e) => setC({ ...c, prepaid: e.target.checked })} />
+            <span>
+              <b>Водители платят заранее (лицевой счёт)</b>
+              <span className="block text-xs text-neutral-500">Пустой счёт — водитель уходит с линии и заказы не получает. Включайте, когда у водителей уже стоит новая версия приложения.</span>
+            </span>
+          </label>
+          {!c.prepaid && <Field label="Макс. долг для выхода на линию, сом (0 — без лимита)" value={c.debtLimitSom} onChange={(v) => setC({ ...c, debtLimitSom: v })} />}
           <label className="block">
-            <div className="text-xs text-neutral-500 mb-1">Номер для оплаты комиссии (MBank)</div>
+            <div className="text-xs text-neutral-500 mb-1">Номер для перевода от водителей (MBank)</div>
             <input className={input} inputMode="tel" placeholder="+996…" value={c.payPhone} onChange={(e) => setC({ ...c, payPhone: e.target.value })} />
           </label>
           <label className="block">
@@ -1681,7 +1723,9 @@ const TicketView: React.FC<{
   const debt = balance ? Math.max(0, balance.debtSom) : 0;
   const payTo = cfg.payPhone ? `на MBank ${cfg.payPhone}${cfg.payName ? ` (${cfg.payName})` : ''}` : '';
   const replies: [string, string][] = [
-    ['Номер для перевода долга', `Здравствуйте! Переведите, пожалуйста, ${debt ? `${debt} сом` : 'долг по комиссии'} ${payTo || 'на наш номер'} и пришлите чек.`],
+    cfg.prepaid
+      ? ['Номер для пополнения счёта', `Здравствуйте! Чтобы получать заказы, пополните счёт: переведите сумму ${payTo || 'на наш номер'} и пришлите чек.`]
+      : ['Номер для перевода долга', `Здравствуйте! Переведите, пожалуйста, ${debt ? `${debt} сом` : 'долг по комиссии'} ${payTo || 'на наш номер'} и пришлите чек.`],
     ['Нашли вашу вещь', 'Здравствуйте! Ваша вещь найдена. Когда и где вам удобно её забрать?'],
     ['Разбираемся, перезвоним', 'Здравствуйте! Получили ваше обращение, разбираемся и скоро перезвоним.'],
     ['Извините за неудобство', 'Здравствуйте! Приносим извинения за неудобство. Спасибо, что написали, мы примем меры.']
@@ -1717,7 +1761,9 @@ const TicketView: React.FC<{
         </div>
       )}
       <div className={`grid gap-2 ${driver ? 'grid-cols-3' : 'grid-cols-1'}`}>
-        {driver && <Kpi label="Долг сейчас" value={balance ? som(debt) : '…'} note="" warn={debt > 0} />}
+        {driver && (cfg.prepaid
+          ? <Kpi label="На счету" value={balance ? som(0 - balance.debtSom) : '…'} note="" warn={!!balance && balance.debtSom >= 0} />
+          : <Kpi label="Долг сейчас" value={balance ? som(debt) : '…'} note="" warn={debt > 0} />)}
         {driver && <Kpi label="Поездок всего" value={balance ? balance.trips : '…'} note="" />}
         <Kpi label="Обращений раньше" value={earlier} note="" />
       </div>
@@ -1749,18 +1795,18 @@ const TicketView: React.FC<{
         >
           Скопировать ответ
         </button>
-        {driver && debt > 0 && (
+        {driver && (cfg.prepaid || debt > 0) && (
           <button
             className={btn}
             disabled={busy}
             onClick={() => {
-              const typed = window.prompt(`Сколько сом получено от водителя ${driver.name}?`, String(debt));
+              const typed = window.prompt(`Сколько сом получено от водителя ${driver.name}?`, cfg.prepaid ? '' : String(debt));
               const amount = Math.round(Number(typed));
               if (!typed || !(amount > 0)) return;
               run(() => addDriverPayment(driver.uid, amount), () => { setNote(`Оплата ${som(amount)} записана`); loadBalance(); });
             }}
           >
-            Принять оплату
+            {cfg.prepaid ? 'Пополнить счёт' : 'Принять оплату'}
           </button>
         )}
         {ticket.status === 'open' && (
@@ -1899,9 +1945,12 @@ const MoneyTab: React.FC<{ drivers: DriverRow[]; cfg: AppConfig; taxPeriods: Tax
   const taxSum = (tax || []).reduce((n, r) => n + r.incomeSom + r.socialSom, 0);
   const debtors = drivers
     .map((d) => ({ d, debt: balances[d.uid]?.debtSom || 0 }))
-    .filter((x) => x.debt > 0)
+    .filter((x) => (cfg.prepaid ? balances[x.d.uid] !== undefined && x.debt >= 0 : x.debt > 0))
     .sort((a, b) => b.debt - a.debt);
   const debtSum = debtors.reduce((n, x) => n + x.debt, 0);
+  const onAccounts = Object.values(balances).reduce((n, b) => n + Math.max(0, -b.debtSom), 0);
+  /** What goes into the Excel column: money on the account, or the debt. */
+  const shownBalance = (uid: string) => (balances[uid] ? (cfg.prepaid ? 0 - balances[uid].debtSom : balances[uid].debtSom) : '');
   const paidSum = Object.values(balances).reduce((n, b) => n + b.paidSom, 0);
 
   const days = Math.max(1, Math.round((end - from) / DAY));
@@ -1924,9 +1973,9 @@ const MoneyTab: React.FC<{ drivers: DriverRow[]; cfg: AppConfig; taxPeriods: Tax
   const download = () => {
     const cell = (v: string | number) => `"${String(v).replace(/"/g, '""').replace(/^[=+\-@]/, "'$&")}"`;
     const lines = [
-      ['Водитель', 'Поездок', 'Сумма поездок, сом', 'Комиссия, сом', 'Налог и Соцфонд, сом', 'Долг сейчас, сом'],
-      ...perDriver.map((x) => [x.name, x.trips, x.sum, x.commission, taxOf(x.uid), balances[x.uid]?.debtSom ?? '']),
-      ['Всего', done.length, total, commission, taxSum, debtSum]
+      ['Водитель', 'Поездок', 'Сумма поездок, сом', 'Комиссия, сом', 'Налог и Соцфонд, сом', cfg.prepaid ? 'На счету, сом' : 'Долг сейчас, сом'],
+      ...perDriver.map((x) => [x.name, x.trips, x.sum, x.commission, taxOf(x.uid), shownBalance(x.uid)]),
+      ['Всего', done.length, total, commission, taxSum, cfg.prepaid ? onAccounts : debtSum]
     ];
     // BOM so that Excel reads Cyrillic correctly.
     const url = URL.createObjectURL(new Blob(['\ufeff' + lines.map((l) => l.map(cell).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
@@ -1938,7 +1987,7 @@ const MoneyTab: React.FC<{ drivers: DriverRow[]; cfg: AppConfig; taxPeriods: Tax
   };
 
   const pay = async (d: DriverRow, debt: number) => {
-    const typed = window.prompt(`Сколько сом получено от водителя ${d.name}?`, String(Math.round(debt)));
+    const typed = window.prompt(`Сколько сом получено от водителя ${d.name}?`, cfg.prepaid ? '' : String(Math.round(debt)));
     const amount = Math.round(Number(typed));
     if (!typed || !(amount > 0)) return;
     try { await addDriverPayment(d.uid, amount); setMsg(`Оплата ${som(amount)} от ${d.name} записана`); setReload((n) => n + 1); }
@@ -1956,7 +2005,9 @@ const MoneyTab: React.FC<{ drivers: DriverRow[]; cfg: AppConfig; taxPeriods: Tax
         <Kpi label="Сумма поездок" value={som(total)} note={`поездок: ${done.length}`} />
         <Kpi label="Ваша комиссия" value={som(commission)} note={`по ставке ${cfg.commissionPercent}%`} />
         <Kpi label="Налог государству" value={tax === null ? '…' : som(taxSum)} note="налог и Соцфонд" />
-        <Kpi label="Долги водителей" value={som(debtSum)} note={`должников: ${debtors.length}`} warn={debtSum > 0} />
+        {cfg.prepaid
+          ? <Kpi label="На счетах водителей" value={som(onAccounts)} note={`пустых счетов: ${debtors.length}`} />
+          : <Kpi label="Долги водителей" value={som(debtSum)} note={`должников: ${debtors.length}`} warn={debtSum > 0} />}
         <Kpi label="Получено от водителей" value={som(paidSum)} note="за всё время" />
       </div>
       <div className={card}>
@@ -1970,16 +2021,16 @@ const MoneyTab: React.FC<{ drivers: DriverRow[]; cfg: AppConfig; taxPeriods: Tax
       </div>
       <div className="grid lg:grid-cols-2 gap-3 items-start">
         <div className={card}>
-          <div className="text-sm font-bold mb-1">Кто должен сейчас</div>
-          {debtors.length === 0 && <div className="text-sm text-neutral-500">Долгов нет.</div>}
+          <div className="text-sm font-bold mb-1">{cfg.prepaid ? 'У кого пустой счёт' : 'Кто должен сейчас'}</div>
+          {debtors.length === 0 && <div className="text-sm text-neutral-500">{cfg.prepaid ? 'Пустых счетов нет.' : 'Долгов нет.'}</div>}
           <div className="max-h-96 overflow-y-auto">
             {debtors.map(({ d, debt }) => (
               <div key={d.uid} className="flex items-center justify-between gap-2 py-2 border-t border-neutral-100 text-sm">
                 <span>{d.name} <span className="text-neutral-500">{d.plate}</span></span>
                 <span className="flex items-center gap-2 whitespace-nowrap">
-                  <b className="text-red-700">{som(debt)}</b>
+                  <b className="text-red-700">{som(cfg.prepaid ? 0 - debt : debt)}</b>
                   {d.payPhone && <a className={`${btn} !py-1`} href={telHref(d.payPhone)}>Позвонить</a>}
-                  <button className={`${btn} !py-1`} onClick={() => pay(d, debt)}>Принять оплату</button>
+                  <button className={`${btn} !py-1`} onClick={() => pay(d, debt)}>{cfg.prepaid ? 'Пополнить' : 'Принять оплату'}</button>
                 </span>
               </div>
             ))}
@@ -1997,7 +2048,7 @@ const MoneyTab: React.FC<{ drivers: DriverRow[]; cfg: AppConfig; taxPeriods: Tax
         </div>
       </div>
       <p className="text-xs text-neutral-500">
-        Комиссия посчитана по нынешней ставке и без межгородних мест; долг водителя учитывает всё. Даты отдельных оплат база пока не хранит.
+        Комиссия посчитана по нынешней ставке и без межгородних мест; счёт водителя учитывает всё. Даты оплат видны в «Водители» → «История».
       </p>
     </div>
   );
