@@ -52,7 +52,7 @@ import {
   watchTickets
 } from '../../services/ownerService';
 
-type Tab = 'live' | 'apps' | 'drivers' | 'prices' | 'support' | 'stats' | 'sos';
+type Tab = 'live' | 'apps' | 'drivers' | 'prices' | 'support' | 'stats' | 'sos' | 'money';
 
 const STATUS_RU: Record<string, string> = {
   SEARCHING: 'Ищет водителя',
@@ -204,7 +204,8 @@ export const OwnerWebPanel: React.FC<Props> = ({ authUser, onGoogleLogin, onExit
           ['support', 'Поддержка', openTickets]
         ] as [Tab, string, number][])
       : []),
-    ['sos', 'SOS', sos.filter((a) => !a.resolved).length]
+    ['sos', 'SOS', sos.filter((a) => !a.resolved).length],
+    ...(isAdmin ? ([['money', 'Деньги', 0]] as [Tab, string, number][]) : [])
   ];
 
   return (
@@ -247,6 +248,7 @@ export const OwnerWebPanel: React.FC<Props> = ({ authUser, onGoogleLogin, onExit
         ))}
       </nav>
 
+      {tab === 'money' && isAdmin && <MoneyTab drivers={drivers} cfg={cfg} taxPeriods={taxPeriods} />}
       {tab === 'sos' && <SosTab alerts={sos} staffUid={authUser.uid} />}
       {tab === 'live' && (
         <LiveTab rides={active} dispatcherUid={authUser.uid} cfg={cfg} isAdmin={isAdmin} driverCount={drivers.length}
@@ -1755,6 +1757,155 @@ const SosCard: React.FC<{ alert: SosAlert; staffUid: string }> = ({ alert: a, st
         {err && <div className="text-sm text-red-700">{err}</div>}
       </div>
       <PointMap lat={a.lat} lng={a.lng} />
+    </div>
+  );
+};
+
+// ------------------------------------------------------------------ money
+type MoneyPeriod = 'today' | 'week' | 'month' | 'last';
+
+/** [from, end) of the chosen period. */
+const moneyRange = (p: MoneyPeriod): [number, number] => {
+  const today = dayStart(Date.now());
+  const d = new Date(today);
+  if (p === 'today') return [today, today + DAY];
+  if (p === 'week') return [today - 6 * DAY, today + DAY];
+  const first = new Date(d.getFullYear(), d.getMonth(), 1).getTime();
+  return p === 'month' ? [first, today + DAY] : [new Date(d.getFullYear(), d.getMonth() - 1, 1).getTime(), first];
+};
+
+/** The same rounding as the driver's balance. */
+const commissionOf = (price: number, pct: number) => Math.min(price, Math.max(0, Math.round((price * Math.min(35, Math.max(1, pct))) / 100)));
+
+const MoneyTab: React.FC<{ drivers: DriverRow[]; cfg: AppConfig; taxPeriods: TaxPeriod[] }> = ({ drivers, cfg, taxPeriods }) => {
+  const [period, setPeriod] = useState<MoneyPeriod>('month');
+  const [rides, setRides] = useState<AppRide[]>([]);
+  const [tax, setTax] = useState<TaxReportRow[] | null>(null);
+  const [balances, setBalances] = useState<Record<string, DriverBalance>>({});
+  const [reload, setReload] = useState(0);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [from, end] = moneyRange(period);
+
+  useEffect(() => watchRidesBetween(from, end, setRides, (e) => setMsg(e.message)), [from, end]);
+  useEffect(() => {
+    let alive = true;
+    setTax(null);
+    fetchTaxReport(from, end, taxPeriods).then((r) => alive && setTax(r)).catch((e) => { if (alive) { setTax([]); setMsg(e.message); } });
+    return () => { alive = false; };
+  }, [from, end, taxPeriods]);
+  useEffect(() => {
+    let alive = true;
+    Promise.all(drivers.map((d) => fetchDriverBalance(d.uid, cfg, taxPeriods).then((b) => [d.uid, b] as const).catch(() => null)))
+      .then((all) => alive && setBalances(Object.fromEntries(all.filter((x) => x !== null) as (readonly [string, DriverBalance])[])));
+    return () => { alive = false; };
+  }, [drivers.length, cfg.commissionPercent, taxPeriods, reload]);
+
+  const done = rides.filter((r) => r.status === 'COMPLETED');
+  const total = done.reduce((n, r) => n + r.priceSom, 0);
+  const commission = done.reduce((n, r) => n + commissionOf(r.priceSom, cfg.commissionPercent), 0);
+  const taxSum = (tax || []).reduce((n, r) => n + r.incomeSom + r.socialSom, 0);
+  const debtors = drivers
+    .map((d) => ({ d, debt: balances[d.uid]?.debtSom || 0 }))
+    .filter((x) => x.debt > 0)
+    .sort((a, b) => b.debt - a.debt);
+  const debtSum = debtors.reduce((n, x) => n + x.debt, 0);
+  const paidSum = Object.values(balances).reduce((n, b) => n + b.paidSom, 0);
+
+  const days = Math.max(1, Math.round((end - from) / DAY));
+  const bars = Array.from({ length: days }, (_, i) => {
+    const day = from + i * DAY;
+    return { day, sum: done.filter((r) => r.createdAt >= day && r.createdAt < day + DAY).reduce((n, r) => n + commissionOf(r.priceSom, cfg.commissionPercent), 0) };
+  });
+  const peak = Math.max(1, ...bars.map((b) => b.sum));
+
+  const perDriver = Object.values(
+    done.reduce<Record<string, { uid: string; name: string; trips: number; sum: number; commission: number }>>((m, r) => {
+      if (!r.driverId) return m;
+      const x = m[r.driverId] || { uid: r.driverId, name: r.driverName, trips: 0, sum: 0, commission: 0 };
+      m[r.driverId] = { ...x, trips: x.trips + 1, sum: x.sum + r.priceSom, commission: x.commission + commissionOf(r.priceSom, cfg.commissionPercent) };
+      return m;
+    }, {})
+  ).sort((a, b) => b.commission - a.commission);
+  const taxOf = (uid: string) => (tax || []).filter((r) => r.driverId === uid).reduce((n, r) => n + r.incomeSom + r.socialSom, 0);
+
+  const download = () => {
+    const cell = (v: string | number) => `"${String(v).replace(/"/g, '""').replace(/^[=+\-@]/, "'$&")}"`;
+    const lines = [
+      ['Водитель', 'Поездок', 'Сумма поездок, сом', 'Комиссия, сом', 'Налог и Соцфонд, сом', 'Долг сейчас, сом'],
+      ...perDriver.map((x) => [x.name, x.trips, x.sum, x.commission, taxOf(x.uid), balances[x.uid]?.debtSom ?? '']),
+      ['Всего', done.length, total, commission, taxSum, debtSum]
+    ];
+    // BOM so that Excel reads Cyrillic correctly.
+    const url = URL.createObjectURL(new Blob(['\ufeff' + lines.map((l) => l.map(cell).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `kgtaxi-dengi-${isoDay(from)}_${isoDay(end - 1)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const pay = async (d: DriverRow, debt: number) => {
+    const typed = window.prompt(`Сколько сом получено от водителя ${d.name}?`, String(Math.round(debt)));
+    const amount = Math.round(Number(typed));
+    if (!typed || !(amount > 0)) return;
+    try { await addDriverPayment(d.uid, amount); setMsg(`Оплата ${som(amount)} от ${d.name} записана`); setReload((n) => n + 1); }
+    catch (e: any) { setMsg(e.message); }
+  };
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Chips<MoneyPeriod> items={[['today', 'Сегодня'], ['week', '7 дней'], ['month', 'Этот месяц'], ['last', 'Прошлый месяц']]} value={period} onChange={setPeriod} />
+        <button className={btn} onClick={download} disabled={perDriver.length === 0}>Скачать Excel</button>
+      </div>
+      {msg && <div className="p-3 rounded-xl bg-emerald-50 text-emerald-800 text-sm">{msg}</div>}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+        <Kpi label="Сумма поездок" value={som(total)} note={`поездок: ${done.length}`} />
+        <Kpi label="Ваша комиссия" value={som(commission)} note={`по ставке ${cfg.commissionPercent}%`} />
+        <Kpi label="Налог государству" value={tax === null ? '…' : som(taxSum)} note="налог и Соцфонд" />
+        <Kpi label="Долги водителей" value={som(debtSum)} note={`должников: ${debtors.length}`} warn={debtSum > 0} />
+        <Kpi label="Получено от водителей" value={som(paidSum)} note="за всё время" />
+      </div>
+      <div className={card}>
+        <div className="text-sm font-bold mb-3">Комиссия по дням</div>
+        <div className="flex items-end gap-1 h-32">
+          {bars.map((b) => (
+            <span key={b.day} title={`${shortDay(b.day)} — ${som(b.sum)}`} className="flex-1 bg-teal-500 rounded-t" style={{ height: `${(b.sum / peak) * 100}%` }} />
+          ))}
+        </div>
+        <div className="flex justify-between text-xs text-neutral-500 mt-1"><span>{shortDay(from)}</span><span>{shortDay(end - 1)}</span></div>
+      </div>
+      <div className="grid lg:grid-cols-2 gap-3 items-start">
+        <div className={card}>
+          <div className="text-sm font-bold mb-1">Кто должен сейчас</div>
+          {debtors.length === 0 && <div className="text-sm text-neutral-500">Долгов нет.</div>}
+          <div className="max-h-96 overflow-y-auto">
+            {debtors.map(({ d, debt }) => (
+              <div key={d.uid} className="flex items-center justify-between gap-2 py-2 border-t border-neutral-100 text-sm">
+                <span>{d.name} <span className="text-neutral-500">{d.plate}</span></span>
+                <span className="flex items-center gap-2 whitespace-nowrap">
+                  <b className="text-red-700">{som(debt)}</b>
+                  {d.payPhone && <a className={`${btn} !py-1`} href={telHref(d.payPhone)}>Позвонить</a>}
+                  <button className={`${btn} !py-1`} onClick={() => pay(d, debt)}>Принять оплату</button>
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+        <div className={card}>
+          <div className="text-sm font-bold mb-1">Кто принёс больше комиссии за период</div>
+          {perDriver.length === 0 && <div className="text-sm text-neutral-500">За этот период поездок нет.</div>}
+          {perDriver.slice(0, 10).map((x) => (
+            <div key={x.uid} className="flex justify-between gap-2 py-2 border-t border-neutral-100 text-sm">
+              <span>{x.name} <span className="text-neutral-500">поездок: {x.trips}</span></span>
+              <b className="whitespace-nowrap">{som(x.commission)}</b>
+            </div>
+          ))}
+        </div>
+      </div>
+      <p className="text-xs text-neutral-500">
+        Комиссия посчитана по нынешней ставке и без межгородних мест; долг водителя учитывает всё. Даты отдельных оплат база пока не хранит.
+      </p>
     </div>
   );
 };
