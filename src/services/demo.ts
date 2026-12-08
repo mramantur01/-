@@ -22,8 +22,13 @@ export const refuseDemo = (id: string) => {
 };
 
 const HOUR = 3_600_000;
-const NAMES = ['Азамат (пример)', 'Бакыт (пример)', 'Нурлан (пример)'];
-const CARS = [['Honda Fit', '08KG456ABC'], ['Toyota Camry', '01KG123ABC'], ['Hyundai Sonata', '01KG777AAA']];
+const FIRST = ['Азамат', 'Бакыт', 'Нурлан', 'Эрмек', 'Тилек', 'Руслан', 'Айбек', 'Улан', 'Канат', 'Марат',
+  'Данияр', 'Эльдар', 'Жаныбек', 'Мирлан', 'Талант', 'Чынгыз', 'Адилет', 'Бекзат', 'Самат', 'Кубат'];
+const MODELS = ['Honda Fit', 'Toyota Camry', 'Hyundai Sonata', 'Toyota Prius', 'Lexus RX', 'Kia K5', 'Mercedes E-Class', 'Daewoo Matiz'];
+const DRIVERS = 100;
+const name = (i: number) => `${FIRST[i % 20]} ${'АБЖКТ'[Math.floor(i / 20) % 5]}. (пример)`;
+const car = (i: number) => MODELS[i % MODELS.length];
+const plate = (i: number) => `01KG${String(100 + i)}ABC`;
 
 const ride = (i: number, status: string, createdAt: number, extra: Record<string, unknown> = {}) => ({
   id: `demo-r${i}`,
@@ -32,10 +37,10 @@ const ride = (i: number, status: string, createdAt: number, extra: Record<string
   passengerId: `demo-p${i % 25}`,
   passengerName: 'Айгуль (пример)',
   passengerPhone: '',
-  driverId: `demo-d${i % 3}` as string | null,
-  driverName: NAMES[i % 3],
-  driverCar: CARS[i % 3][0],
-  driverPlate: CARS[i % 3][1],
+  driverId: `demo-d${(i * 7) % 40}` as string | null,
+  driverName: name((i * 7) % 40),
+  driverCar: car((i * 7) % 40),
+  driverPlate: plate((i * 7) % 40),
   pickupAddress: 'Площадь Ала-Тоо (пример)',
   dropoffAddress: 'ТРЦ Asia Mall',
   pickupLat: 42.855 + (i % 11) * 0.004,
@@ -64,34 +69,35 @@ export const demoActiveRides = () => [
   ride(902, 'IN_PROGRESS', Date.now() - 20 * 60_000)
 ];
 
+/** Thirty of the sample drivers are on the line, spread over Bishkek. */
 export const demoCars = () =>
-  [0, 1, 2].map((i) => ({
+  Array.from({ length: 30 }, (_, i) => ({
     id: `demo-d${i}`,
-    lat: 42.87 + i * 0.006,
-    lng: 74.59 + i * 0.012,
+    lat: 42.835 + ((i * 7) % 11) * 0.0065,
+    lng: 74.54 + ((i * 3) % 13) * 0.0085,
     city: 'Бишкек',
-    name: NAMES[i],
-    car: CARS[i][0],
-    plate: CARS[i][1],
-    busy: i === 1,
+    name: name(i),
+    car: car(i),
+    plate: plate(i),
+    busy: i % 4 === 1,
     updatedAt: Date.now()
   }));
 
 export const demoDrivers = () =>
-  [0, 1, 2].map((i) => ({
+  Array.from({ length: DRIVERS }, (_, i) => ({
     uid: `demo-d${i}`,
-    name: NAMES[i],
-    car: CARS[i][0],
-    plate: CARS[i][1],
+    name: name(i),
+    car: car(i),
+    plate: plate(i),
     payPhone: '',
-    tariffs: ['econom'],
-    blocked: false
+    tariffs: i % 6 === 0 ? ['econom', 'comfort'] : ['econom'],
+    blocked: i % 33 === 32
   }));
 
 export const demoBalance = (uid: string) => {
-  const i = Number(uid.slice(-1)) || 0;
-  const commission = [340, 0, 780][i];
-  return { trips: [38, 31, 22][i], commissionSom: commission, intercityCommissionSom: 0, cardPayoutSom: 0, bonusSom: 0, paidSom: 0, taxSom: 0, debtSom: commission, cancelled: i };
+  const i = Number(uid.replace('demo-d', '')) || 0;
+  const commission = i % 5 === 0 ? 150 + (i % 7) * 120 : 0;
+  return { trips: 8 + ((i * 13) % 47), commissionSom: commission, intercityCommissionSom: 0, cardPayoutSom: 0, bonusSom: 0, paidSom: 0, taxSom: 0, debtSom: commission, cancelled: i % 4 };
 };
 
 export const demoApplications = () => [
