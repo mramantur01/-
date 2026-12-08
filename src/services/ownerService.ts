@@ -510,7 +510,7 @@ export async function fetchTaxReport(start: number, end: number, periods: TaxPer
 /** Same formula as the app (DriverBalance.compute). */
 export async function fetchDriverBalance(uid: string, cfg: AppConfig, taxPeriods: TaxPeriod[] = [], ridesFrom: 'rides' | 'park_rides' = 'rides'): Promise<DriverBalance> {
   if (isDemoId(uid)) return demoBalance(uid);
-  const rides = await getDocs(query(collection(db, ridesFrom), where('driverId', '==', uid), limit(2000)));
+  const rides = await getDocs(query(collection(db, ridesFrom), where('driverId', '==', uid), limit(10000)));
   let commission = 0;
   let cardPayout = 0;
   let cancelled = 0;
@@ -532,7 +532,7 @@ export async function fetchDriverBalance(uid: string, cfg: AppConfig, taxPeriods
     trips++;
     const price = Number(r.priceSom) || 0;
     addTaxBase(r.createdAt?.toMillis?.() || 0, price);
-    const net = driverNet(price, cfg.commissionPercent);
+    const net = driverNet(price, rateAt(cfg, r.createdAt?.toMillis?.() || Date.now()));
     if (r.paymentMethod === 'CARD') cardPayout += net;
     else commission += price - net;
     const day = r.createdAt?.toDate ? r.createdAt.toDate().toDateString() : '';
@@ -541,13 +541,13 @@ export async function fetchDriverBalance(uid: string, cfg: AppConfig, taxPeriods
   const bonusDays =
     cfg.goalTrips > 0 && cfg.goalBonusSom > 0 ? Object.values(perDay).filter((n) => n >= cfg.goalTrips).length : 0;
   // Seats sold on the driver's own intercity trips: charged after departure, cancelled trips are free.
-  const intercity = await getDocs(query(collection(db, 'intercity_trips'), where('driverId', '==', uid), limit(2000)));
+  const intercity = await getDocs(query(collection(db, 'intercity_trips'), where('driverId', '==', uid), limit(10000)));
   let intercityCommission = 0;
   intercity.docs.forEach((d) => {
     const t = d.data();
     if (t.status === 'cancelled' || !t.departureAt?.toMillis || t.departureAt.toMillis() > Date.now()) return;
     const gross = Math.max(0, (Number(t.seatsTotal) || 0) - (Number(t.seatsLeft) || 0)) * (Number(t.pricePerSeat) || 0);
-    intercityCommission += gross - driverNet(gross, cfg.commissionPercent);
+    intercityCommission += gross - driverNet(gross, rateAt(cfg, t.departureAt.toMillis()));
     addTaxBase(t.departureAt.toMillis(), gross);
   });
   const paidSnap = await getDoc(doc(db, 'driver_balances', uid)).catch((e) => {
@@ -598,6 +598,8 @@ export async function fetchTopups(uid: string): Promise<Topup[]> {
 // ---------- prices and settings (config/app) ----------
 export interface AppConfig {
   commissionPercent: number;
+  /** Rates by date (config/commission); empty until the rate is changed for the first time. */
+  commissionHistory: CommissionPeriod[];
   tariffs: Record<string, { baseSom: number; perKmSom: number }>;
   /** Prices that differ in one city: city name -> tariff id -> price. */
   cityTariffs: Record<string, Record<string, { baseSom: number; perKmSom: number }>>;
@@ -624,6 +626,7 @@ const EXTRA_KEYS = ['nightPercent', 'nightFromHour', 'nightToHour', 'holidayPerc
 
 export const DEFAULT_CONFIG: AppConfig = {
   commissionPercent: 14,
+  commissionHistory: [],
   tariffs: {},
   cityTariffs: {},
   hiddenOptions: [],
@@ -653,12 +656,37 @@ export const APP_TARIFFS: { id: string; name: string; base: number; perKm: numbe
   ['cargo_10', 'Грузовой 10 т', 2200, 70], ['cargo_loaders', 'Грузчики', 1700, 45]
 ].map(([id, name, base, perKm]) => ({ id: id as string, name: name as string, base: base as number, perKm: perKm as number }));
 
+/** The commission that applies to orders made from `from` on. Kept oldest first. */
+export interface CommissionPeriod { from: number; percent: number }
+
+const commissionPeriods = (d: any): CommissionPeriod[] =>
+  (Array.isArray(d?.periods) ? d.periods : [])
+    .filter((p: any) => typeof p?.from === 'number' && typeof p?.percent === 'number')
+    .sort((a: CommissionPeriod, b: CommissionPeriod) => a.from - b.from);
+
+/** Percent for an order made at `ms`, so a new rate never changes what old orders cost. */
+export const rateAt = (cfg: AppConfig, ms: number): number => {
+  const h = cfg.commissionHistory || [];
+  if (!h.length) return cfg.commissionPercent;
+  return ([...h].reverse().find((p) => p.from <= ms) || h[0]).percent;
+};
+
+/** Prices and settings together with the commission history, so a balance is never counted with only half of them. */
 export function watchConfig(onData: (c: AppConfig) => void) {
-  return onSnapshot(
+  let config: AppConfig | null = null;
+  let history: CommissionPeriod[] | null = null;
+  const send = () => { if (config && history) onData({ ...config, commissionHistory: history }); };
+  const stopHistory = onSnapshot(
+    doc(db, 'config', 'commission'),
+    (s) => { history = commissionPeriods(s.data()); send(); },
+    () => { history = []; send(); }
+  );
+  const stopConfig = onSnapshot(
     doc(db, 'config', 'app'),
     (s) => {
       const d = s.data() || {};
-      onData({
+      config = {
+        commissionHistory: [],
         commissionPercent: Number(d.commissionPercent) || 14,
         tariffs: d.tariffs || {},
         cityTariffs: d.cityTariffs || {},
@@ -675,16 +703,27 @@ export function watchConfig(onData: (c: AppConfig) => void) {
         payPhone: d.payPhone || '',
         payName: d.payName || '',
         extra: Object.fromEntries(EXTRA_KEYS.filter((k) => typeof d[k] === 'number').map((k) => [k, d[k]]))
-      });
+      };
+      send();
     },
-    () => onData(DEFAULT_CONFIG)
+    () => { config = DEFAULT_CONFIG; send(); }
   );
+  return () => { stopConfig(); stopHistory(); };
 }
 
 export async function saveConfig(c: AppConfig): Promise<void> {
   const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, Math.round(Number(n) || 0)));
-  await setDoc(doc(db, 'config', 'app'), {
-    commissionPercent: clamp(c.commissionPercent, 0, 50),
+  const percent = clamp(c.commissionPercent, 0, 50);
+  const [saved, savedHistory] = await Promise.all([getDoc(doc(db, 'config', 'app')), getDoc(doc(db, 'config', 'commission'))]);
+  const previous = Number(saved.data()?.commissionPercent) || 14;
+  const history = commissionPeriods(savedHistory.data());
+  const batch = writeBatch(db);
+  if (percent !== (history.length ? history[history.length - 1].percent : previous)) {
+    const periods = [...(history.length ? history : [{ from: 0, percent: previous }]), { from: Date.now(), percent }].slice(-100);
+    batch.set(doc(db, 'config', 'commission'), { periods, updatedAt: serverTimestamp() });
+  }
+  batch.set(doc(db, 'config', 'app'), {
+    commissionPercent: percent,
     tariffs: Object.fromEntries(
       Object.entries(c.tariffs).map(([id, p]) => [id, { baseSom: clamp(p.baseSom, 0, 5000), perKmSom: clamp(p.perKmSom, 0, 500) }])
     ),
@@ -709,6 +748,7 @@ export async function saveConfig(c: AppConfig): Promise<void> {
     ...(c.payName.trim() ? { payName: c.payName.trim().slice(0, 60) } : {}),
     updatedAt: serverTimestamp()
   });
+  await batch.commit();
 }
 
 // ---------- live cars (driver_locations) ----------

@@ -29,7 +29,7 @@ import {
   deleteNews,
   fetchSosPeople,
   resolveSos,
-  addDriverPayment, fetchAccountNumber, fetchAccountNumbers, fetchTopups, type Topup,
+  addDriverPayment, fetchAccountNumber, fetchAccountNumbers, rateAt, fetchTopups, type Topup,
   approveApplication,
   assignDriver,
   cancelOwnRide,
@@ -375,7 +375,7 @@ const LiveTab: React.FC<{
         <Kpi label="Заказов сегодня" value={todays.length} note={diff === null ? '' : `${diff >= 0 ? '+' : ''}${diff}% ко вчера`} />
         <Kpi label="Выполнено" value={done.length} note={finished ? `${Math.round((done.length / finished) * 100)}% закрытых` : ''} />
         <Kpi label="Сумма поездок" value={som(sum)} note="сегодня" />
-        {isAdmin && <Kpi label="Ваша комиссия" value={som((sum * cfg.commissionPercent) / 100)} note={`примерно ${cfg.commissionPercent}%`} />}
+        {isAdmin && <Kpi label="Ваша комиссия" value={som(done.reduce((n, r) => n + (r.priceSom * rateAt(cfg, r.createdAt)) / 100, 0))} note={`примерно ${cfg.commissionPercent}%`} />}
         <Kpi label="Без водителя" value={`${todays.length ? Math.round((noDriver / todays.length) * 100) : 0}%`} note={`заказов: ${noDriver}`} warn={noDriver > 0} />
         <Kpi label="Машины на линии" value={cars.length} note={isAdmin && !city ? `из ${driverCount} водителей` : `свободны ${free.length}`} />
       </div>
@@ -415,7 +415,7 @@ const LiveTab: React.FC<{
             value={stage}
             onChange={setStage}
           />
-          {details && <RideDetails ride={details} commission={cfg.commissionPercent} onClose={() => setDetails(null)} />}
+          {details && <RideDetails ride={details} commission={rateAt(cfg, details.createdAt)} onClose={() => setDetails(null)} />}
           <div className="space-y-2 lg:max-h-[520px] lg:overflow-y-auto lg:pr-1">
             {shown.length === 0 && <div className={`${card} text-sm text-neutral-500`}>Здесь сейчас заказов нет.</div>}
             {shown.map((r) => {
@@ -777,7 +777,7 @@ const StatsTab: React.FC<{ cfg: AppConfig; taxPeriods: TaxPeriod[] }> = ({ cfg, 
   const other = by('other');
   const share = (n: number) => (rides.length ? Math.round((n / rides.length) * 100) : 0);
   const revenue = done.reduce((s, r) => s + r.priceSom, 0);
-  const commission = Math.round((revenue * cfg.commissionPercent) / 100);
+  const commission = Math.round(done.reduce((s, r) => s + (r.priceSom * rateAt(cfg, r.createdAt)) / 100, 0));
   const tax = taxOfRides(done, taxPeriods);
   const newPassengers = earlier ? new Set(rides.map((r) => r.passengerId).filter((id) => id && !earlier.has(id))).size : null;
 
@@ -908,7 +908,7 @@ const StatsTab: React.FC<{ cfg: AppConfig; taxPeriods: TaxPeriod[] }> = ({ cfg, 
           {top.map(([n, v], i) => <div key={n} className="flex justify-between text-sm py-1"><span>{i + 1}. {n}</span><span>{v.trips} поезд. • {som(v.sum)}</span></div>)}
         </div>
       </div>
-      <TripList rides={rides} commission={cfg.commissionPercent} />
+      <TripList rides={rides} cfg={cfg} />
       {all.length >= 5000 && <div className="text-xs text-amber-700">Показаны последние 5000 заказов периода. Для полного отчёта выберите период короче.</div>}
     </div>
   );
@@ -966,7 +966,7 @@ const RideDetails: React.FC<{ ride: AppRide; commission: number; onClose: () => 
 };
 
 /** Trips of the chosen period, newest first, 20 at a time. */
-const TripList: React.FC<{ rides: AppRide[]; commission: number }> = ({ rides, commission }) => {
+const TripList: React.FC<{ rides: AppRide[]; cfg: AppConfig }> = ({ rides, cfg }) => {
   const [limit, setLimit] = useState(20);
   const [open, setOpen] = useState<AppRide | null>(null);
   return (
@@ -981,7 +981,7 @@ const TripList: React.FC<{ rides: AppRide[]; commission: number }> = ({ rides, c
         </button>
       ))}
       {rides.length > limit && <button className={`${btn} mt-2`} onClick={() => setLimit(limit + 20)}>Показать ещё</button>}
-      {open && <RideDetails ride={open} commission={commission} onClose={() => setOpen(null)} />}
+      {open && <RideDetails ride={open} commission={rateAt(cfg, open.createdAt)} onClose={() => setOpen(null)} />}
     </div>
   );
 };
@@ -1217,7 +1217,7 @@ const DriversTab: React.FC<{ drivers: DriverRow[]; cfg: AppConfig; taxPeriods: T
   const load = () => {
     drivers.forEach((d) => fetchDriverBalance(d.uid, cfg, taxPeriods).then((b) => setBal((p) => ({ ...p, [d.uid]: b }))).catch(() => {}));
   };
-  useEffect(load, [drivers.length, cfg.commissionPercent, cfg.goalTrips, cfg.goalBonusSom, taxPeriods]);
+  useEffect(load, [drivers.length, cfg.commissionPercent, cfg.commissionHistory, cfg.goalTrips, cfg.goalBonusSom, taxPeriods]);
   const totalDebt = Object.values(bal).reduce((s, b) => s + Math.max(0, b.debtSom), 0);
   const cars = useCars();
   const [search, setSearch] = useState('');
@@ -1372,12 +1372,28 @@ const DriversTab: React.FC<{ drivers: DriverRow[]; cfg: AppConfig; taxPeriods: T
             <div className="max-h-80 overflow-y-auto">
               {history.list?.map((t, i) => (
                 <div key={i} className="flex justify-between gap-2 py-2 border-t border-neutral-100 text-sm">
-                  <span>{fmt(t.createdAt)}</span>
-                  <b className="text-emerald-700 whitespace-nowrap">+{som(t.amountSom)}</b>
+                  <span>{fmt(t.createdAt)}{t.amountSom < 0 ? ' • исправление' : ''}</span>
+                  <b className={`whitespace-nowrap ${t.amountSom < 0 ? 'text-red-700' : 'text-emerald-700'}`}>{t.amountSom > 0 ? '+' : ''}{som(t.amountSom)}</b>
                 </div>
               ))}
             </div>
-            <div className="flex justify-end"><button className={btn} onClick={() => setHistory(null)}>Закрыть</button></div>
+            <div className="flex justify-between gap-2">
+              <button
+                className={btnRed}
+                onClick={() => {
+                  const d = history.driver;
+                  const typed = window.prompt(`Ошиблись при пополнении? Сколько сом убрать со счёта водителя ${d.name}?`, '');
+                  const sum = Math.round(Number(typed));
+                  if (!typed || !(sum > 0)) return;
+                  addDriverPayment(d.uid, -sum)
+                    .then(() => { setMsg(`Со счёта водителя ${d.name} убрано ${sum} сом`); openHistory(d); load(); })
+                    .catch((e) => { setHistory(null); setMsg(e.code === 'permission-denied' ? 'Не получилось: нельзя убрать больше, чем было внесено.' : e.message); });
+                }}
+              >
+                Убрать ошибочную сумму
+              </button>
+              <button className={btn} onClick={() => setHistory(null)}>Закрыть</button>
+            </div>
           </div>
         </div>
       )}
@@ -1460,7 +1476,10 @@ const PricesTab: React.FC<{ cfg: AppConfig; drivers: DriverRow[]; taxPeriods: Ta
       )}
       {section === 'money' && (
         <div className={`${card} grid sm:grid-cols-2 gap-3`}>
-          <Field label="Комиссия сервиса, %" value={c.commissionPercent} onChange={(v) => setC({ ...c, commissionPercent: v })} />
+          <div className="sm:col-span-2">
+            <Field label="Комиссия сервиса, %" value={c.commissionPercent} onChange={(v) => setC({ ...c, commissionPercent: v })} />
+            <div className="text-xs text-neutral-500 mt-1">Новый процент действует на заказы после сохранения. Старые поездки не пересчитываются.</div>
+          </div>
           <label className="sm:col-span-2 flex items-start gap-2 text-sm">
             <input type="checkbox" className="mt-1" checked={c.prepaid} onChange={(e) => setC({ ...c, prepaid: e.target.checked })} />
             <span>
@@ -1724,7 +1743,7 @@ const TicketView: React.FC<{
   const [busy, setBusy] = useState(false);
   useEffect(() => { if (ticket.rideId) fetchTicketRide(ticket.rideId).then(setRide).catch(() => {}); }, [ticket.rideId]);
   const loadBalance = () => { if (driver) fetchDriverBalance(driver.uid, cfg, taxPeriods).then(setBalance).catch((e) => setErr(e.message)); };
-  useEffect(loadBalance, [driver?.uid, cfg.commissionPercent, taxPeriods]);
+  useEffect(loadBalance, [driver?.uid, cfg.commissionPercent, cfg.commissionHistory, taxPeriods]);
 
   const phone = ticket.phone || driver?.payPhone || '';
   const debt = balance ? Math.max(0, balance.debtSom) : 0;
@@ -1944,11 +1963,11 @@ const MoneyTab: React.FC<{ drivers: DriverRow[]; cfg: AppConfig; taxPeriods: Tax
     Promise.all(drivers.map((d) => fetchDriverBalance(d.uid, cfg, taxPeriods).then((b) => [d.uid, b] as const).catch(() => null)))
       .then((all) => alive && setBalances(Object.fromEntries(all.filter((x) => x !== null) as (readonly [string, DriverBalance])[])));
     return () => { alive = false; };
-  }, [drivers.length, cfg.commissionPercent, taxPeriods, reload]);
+  }, [drivers.length, cfg.commissionPercent, cfg.commissionHistory, taxPeriods, reload]);
 
   const done = rides.filter((r) => r.status === 'COMPLETED');
   const total = done.reduce((n, r) => n + r.priceSom, 0);
-  const commission = done.reduce((n, r) => n + commissionOf(r.priceSom, cfg.commissionPercent), 0);
+  const commission = done.reduce((n, r) => n + commissionOf(r.priceSom, rateAt(cfg, r.createdAt)), 0);
   const taxSum = (tax || []).reduce((n, r) => n + r.incomeSom + r.socialSom, 0);
   const debtors = drivers
     .map((d) => ({ d, debt: balances[d.uid]?.debtSom || 0 }))
@@ -1963,7 +1982,7 @@ const MoneyTab: React.FC<{ drivers: DriverRow[]; cfg: AppConfig; taxPeriods: Tax
   const days = Math.max(1, Math.round((end - from) / DAY));
   const bars = Array.from({ length: days }, (_, i) => {
     const day = from + i * DAY;
-    return { day, sum: done.filter((r) => r.createdAt >= day && r.createdAt < day + DAY).reduce((n, r) => n + commissionOf(r.priceSom, cfg.commissionPercent), 0) };
+    return { day, sum: done.filter((r) => r.createdAt >= day && r.createdAt < day + DAY).reduce((n, r) => n + commissionOf(r.priceSom, rateAt(cfg, r.createdAt)), 0) };
   });
   const peak = Math.max(1, ...bars.map((b) => b.sum));
 
@@ -1971,7 +1990,7 @@ const MoneyTab: React.FC<{ drivers: DriverRow[]; cfg: AppConfig; taxPeriods: Tax
     done.reduce<Record<string, { uid: string; name: string; trips: number; sum: number; commission: number }>>((m, r) => {
       if (!r.driverId) return m;
       const x = m[r.driverId] || { uid: r.driverId, name: r.driverName, trips: 0, sum: 0, commission: 0 };
-      m[r.driverId] = { ...x, trips: x.trips + 1, sum: x.sum + r.priceSom, commission: x.commission + commissionOf(r.priceSom, cfg.commissionPercent) };
+      m[r.driverId] = { ...x, trips: x.trips + 1, sum: x.sum + r.priceSom, commission: x.commission + commissionOf(r.priceSom, rateAt(cfg, r.createdAt)) };
       return m;
     }, {})
   ).sort((a, b) => b.commission - a.commission);
@@ -2010,7 +2029,7 @@ const MoneyTab: React.FC<{ drivers: DriverRow[]; cfg: AppConfig; taxPeriods: Tax
       {msg && <div className="p-3 rounded-xl bg-emerald-50 text-emerald-800 text-sm">{msg}</div>}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
         <Kpi label="Сумма поездок" value={som(total)} note={`поездок: ${done.length}`} />
-        <Kpi label="Ваша комиссия" value={som(commission)} note={`по ставке ${cfg.commissionPercent}%`} />
+        <Kpi label="Ваша комиссия" value={som(commission)} note={`сейчас ставка ${cfg.commissionPercent}%`} />
         <Kpi label="Налог государству" value={tax === null ? '…' : som(taxSum)} note="налог и Соцфонд" />
         {cfg.prepaid
           ? <Kpi label="На счетах водителей" value={som(onAccounts)} note={`пустых счетов: ${debtors.length}`} />

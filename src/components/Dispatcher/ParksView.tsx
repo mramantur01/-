@@ -72,7 +72,7 @@ const useBalances = (drivers: DriverRow[], cfg: AppConfig, taxPeriods: TaxPeriod
     Promise.all(drivers.map((d) => fetchDriverBalance(d.uid, cfg, taxPeriods, ridesFrom).then((b) => [d.uid, b] as const).catch(() => null)))
       .then((all) => alive && setBal(Object.fromEntries(all.filter((x) => x !== null) as (readonly [string, DriverBalance])[])));
     return () => { alive = false; };
-  }, [key, cfg.commissionPercent, taxPeriods, ridesFrom]);
+  }, [key, cfg.commissionPercent, cfg.commissionHistory, taxPeriods, ridesFrom]);
   return bal;
 };
 
