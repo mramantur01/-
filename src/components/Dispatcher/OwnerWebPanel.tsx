@@ -35,6 +35,8 @@ import {
   cancelOwnRide,
   createPhoneOrder,
   fetchDriverBalance,
+  fetchDriverPhone,
+  driverNet,
   fetchMyRole,
   fetchPhotos,
   fetchTaxReport,
@@ -301,6 +303,7 @@ const LiveTab: React.FC<{
   const today = dayStart(now);
   useEffect(() => watchRidesBetween(today - DAY, today + DAY, setRecent, () => setRecent([])), [today]);
 
+  const [details, setDetails] = useState<AppRide | null>(null);
   const inCity = <T extends { city: string }>(x: T) => !city || x.city === city;
   const cities = [...new Set([...rides, ...allCars, ...recent].map((x) => x.city).filter(Boolean))].sort();
   const cars = allCars.filter(inCity);
@@ -412,6 +415,7 @@ const LiveTab: React.FC<{
             value={stage}
             onChange={setStage}
           />
+          {details && <RideDetails ride={details} commission={cfg.commissionPercent} onClose={() => setDetails(null)} />}
           <div className="space-y-2 lg:max-h-[520px] lg:overflow-y-auto lg:pr-1">
             {shown.length === 0 && <div className={`${card} text-sm text-neutral-500`}>Здесь сейчас заказов нет.</div>}
             {shown.map((r) => {
@@ -441,6 +445,7 @@ const LiveTab: React.FC<{
                     {r.status === 'SEARCHING' && !r.scheduledAt && (
                       <button className={btnDark} onClick={() => setAssigning(assigning === r.id ? null : r.id)}>Назначить водителя</button>
                     )}
+                    <button className={btn} onClick={() => setDetails(r)}>Подробнее</button>
                     {r.passengerPhone && <a className={btn} href={telHref(r.passengerPhone)}>Позвонить</a>}
                     {r.passengerPhone && <a className={btn} href={waHref(r.passengerPhone)} target="_blank" rel="noreferrer">WhatsApp</a>}
                     {r.status === 'SEARCHING' && <span className="text-xs text-neutral-600">Свободных рядом (3 км): <b>{near}</b></span>}
@@ -903,7 +908,80 @@ const StatsTab: React.FC<{ cfg: AppConfig; taxPeriods: TaxPeriod[] }> = ({ cfg, 
           {top.map(([n, v], i) => <div key={n} className="flex justify-between text-sm py-1"><span>{i + 1}. {n}</span><span>{v.trips} поезд. • {som(v.sum)}</span></div>)}
         </div>
       </div>
+      <TripList rides={rides} commission={cfg.commissionPercent} />
       {all.length >= 5000 && <div className="text-xs text-amber-700">Показаны последние 5000 заказов периода. Для полного отчёта выберите период короче.</div>}
+    </div>
+  );
+};
+
+// ------------------------------------------------------------------ one trip
+const RideDetails: React.FC<{ ride: AppRide; commission: number; onClose: () => void }> = ({ ride, commission, onClose }) => {
+  const [driverPhone, setDriverPhone] = useState('');
+  useEffect(() => {
+    let alive = true;
+    if (ride.driverId) fetchDriverPhone(ride.driverId).then((p) => alive && setDriverPhone(p));
+    return () => { alive = false; };
+  }, [ride.driverId]);
+  const done = ride.status === 'COMPLETED';
+  const net = driverNet(ride.priceSom, commission);
+  const line = (label: string, value: React.ReactNode) => (
+    <div className="flex justify-between gap-3"><span className="text-neutral-500">{label}</span><span className="text-right">{value}</span></div>
+  );
+  return (
+    <div className="fixed inset-0 z-[2000] bg-black/40 flex items-center justify-center p-4" onClick={onClose}>
+      <div className="bg-white rounded-2xl p-5 w-full max-w-sm space-y-1 text-sm max-h-[90vh] overflow-y-auto" role="dialog" aria-label="Детали поездки" onClick={(e) => e.stopPropagation()}>
+        <h3 className="font-black text-lg">Детали поездки</h3>
+        <div className="text-neutral-500">{STATUS_RU[ride.status] || ride.status} • {ride.city} • № {ride.id.slice(0, 8)}</div>
+        <div className="py-2">
+          <div>○ {ride.pickupAddress}</div>
+          {ride.stopAddress && <div>◦ {ride.stopAddress}</div>}
+          <div>● {ride.dropoffAddress}</div>
+          {ride.pickupLat !== 0 && <a className="underline text-teal-700" href={`https://www.openstreetmap.org/?mlat=${ride.pickupLat}&mlon=${ride.pickupLng}#map=17/${ride.pickupLat}/${ride.pickupLng}`} target="_blank" rel="noreferrer">Место посадки на карте</a>}
+        </div>
+        {([['Заказ создан', ride.createdAt], ['На время', ride.scheduledAt], ['Водитель принял', ride.acceptedAt], ['Водитель на месте', ride.arrivedAt], ['Поехали', ride.startedAt], ['Завершён', ride.completedAt], ['Отменён', ride.cancelledAt]] as [string, number | undefined][])
+          .map(([label, at]) => at ? <React.Fragment key={label}>{line(label, new Date(at).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' }))}</React.Fragment> : null)}
+        {ride.startedAt > 0 && ride.completedAt > ride.startedAt && line('В пути', `${Math.floor((ride.completedAt - ride.startedAt) / 60000)} мин ${Math.floor((ride.completedAt - ride.startedAt) / 1000) % 60} сек`)}
+        {ride.cancelReason && line('Причина отмены', ride.cancelReason)}
+        {line('Пассажир', <>{ride.passengerName}{ride.passengerPhone && ` • ${ride.passengerPhone}`}</>)}
+        {line('Водитель', ride.driverName ? `${ride.driverName} • ${ride.driverPlate}` : 'не назначен')}
+        {ride.driverCar && line('Машина', ride.driverCar)}
+        {line('Тариф, оплата', `${ride.tariffName}, ${ride.paymentMethod}`)}
+        {ride.comment && line('Комментарий', ride.comment.replace(/ • PIN \d{4}/, ''))}
+        {ride.seats > 0 && line('Мест', ride.seats)}
+        {ride.driverRating > 0 && line('Оценка водителю', `${ride.driverRating} из 5`)}
+        {ride.passengerRating > 0 && line('Оценка пассажиру', `${ride.passengerRating} из 5`)}
+        {ride.waitingFeeSom > 0 && line('В том числе ожидание', som(ride.waitingFeeSom))}
+        {ride.tipSom > 0 && line('Чаевые', som(ride.tipSom))}
+        {line('Цена', som(ride.priceSom))}
+        {done && line(`Ваша комиссия ${commission}%`, som(ride.priceSom - net))}
+        {done && line('Водителю', som(net))}
+        <div className="flex flex-wrap gap-2 pt-3">
+          {ride.passengerPhone && <a className={btn} href={telHref(ride.passengerPhone)}>Позвонить пассажиру</a>}
+          {driverPhone && <a className={btn} href={telHref(driverPhone)}>Позвонить водителю</a>}
+          <button className={`${btnDark} ml-auto`} onClick={onClose}>Закрыть</button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/** Trips of the chosen period, newest first, 20 at a time. */
+const TripList: React.FC<{ rides: AppRide[]; commission: number }> = ({ rides, commission }) => {
+  const [limit, setLimit] = useState(20);
+  const [open, setOpen] = useState<AppRide | null>(null);
+  return (
+    <div className={card}>
+      <div className="font-bold mb-1">Поездки ({rides.length})</div>
+      <div className="text-xs text-neutral-500 mb-2">Нажмите на поездку, чтобы увидеть детали.</div>
+      {rides.length === 0 && <div className="text-sm text-neutral-500">За этот период заказов нет.</div>}
+      {rides.slice(0, limit).map((r) => (
+        <button key={r.id} className="w-full text-left py-2 border-t border-neutral-100 text-sm hover:bg-neutral-50" onClick={() => setOpen(r)}>
+          <div className="flex justify-between gap-2"><span className="text-neutral-500">{fmt(r.createdAt)} • {STATUS_RU[r.status] || r.status}</span><b className="whitespace-nowrap">{som(r.priceSom)}</b></div>
+          <div>{r.pickupAddress} → {r.dropoffAddress}</div>
+        </button>
+      ))}
+      {rides.length > limit && <button className={`${btn} mt-2`} onClick={() => setLimit(limit + 20)}>Показать ещё</button>}
+      {open && <RideDetails ride={open} commission={commission} onClose={() => setOpen(null)} />}
     </div>
   );
 };

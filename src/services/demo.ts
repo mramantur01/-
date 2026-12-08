@@ -51,6 +51,17 @@ const ride = (i: number, status: string, createdAt: number, extra: Record<string
   comment: '',
   cancelReason: '',
   createdAt,
+  stopAddress: '',
+  seats: 0,
+  waitingFeeSom: 0,
+  tipSom: 0,
+  driverRating: status === 'COMPLETED' ? 5 : 0,
+  passengerRating: 0,
+  acceptedAt: status === 'COMPLETED' ? createdAt + 42_000 : 0,
+  arrivedAt: status === 'COMPLETED' ? createdAt + 305_000 : 0,
+  startedAt: status === 'COMPLETED' ? createdAt + 391_000 : 0,
+  completedAt: status === 'COMPLETED' ? createdAt + 1_338_000 : 0,
+  cancelledAt: status === 'CANCELLED' ? createdAt + 96_000 : 0,
   ...extra
 });
 

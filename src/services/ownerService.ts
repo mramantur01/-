@@ -62,6 +62,17 @@ export interface AppRide {
   cancelReason: string;
   createdAt: number;
   scheduledAt?: number;
+  stopAddress: string;
+  seats: number;
+  waitingFeeSom: number;
+  tipSom: number;
+  driverRating: number;
+  passengerRating: number;
+  acceptedAt: number;
+  arrivedAt: number;
+  startedAt: number;
+  completedAt: number;
+  cancelledAt: number;
 }
 
 const ms = (t: any): number => (t instanceof Timestamp ? t.toMillis() : t?.toMillis ? t.toMillis() : 0);
@@ -90,7 +101,18 @@ export function rideFromDoc(id: string, d: any): AppRide {
     comment: d.comment || '',
     cancelReason: d.cancelReason || '',
     createdAt: ms(d.createdAt),
-    scheduledAt: d.scheduledAt ? ms(d.scheduledAt) : undefined
+    scheduledAt: d.scheduledAt ? ms(d.scheduledAt) : undefined,
+    stopAddress: d.stopAddress || '',
+    seats: Number(d.seats) || 0,
+    waitingFeeSom: Number(d.waitingFeeSom) || 0,
+    tipSom: Number(d.tipSom) || 0,
+    driverRating: Number(d.driverRating) || 0,
+    passengerRating: Number(d.passengerRating) || 0,
+    acceptedAt: ms(d.acceptedAt),
+    arrivedAt: ms(d.arrivedAt),
+    startedAt: ms(d.startedAt),
+    completedAt: ms(d.completedAt),
+    cancelledAt: ms(d.cancelledAt)
   };
 }
 
@@ -319,6 +341,15 @@ export async function setTaxiLicense(uid: string, until: string): Promise<void> 
   await updateDoc(doc(db, 'roles', uid), { taxiLicenseUntil: until.trim().slice(0, 10) });
 }
 
+export async function fetchDriverPhone(uid: string): Promise<string> {
+  if (isDemoId(uid)) return '';
+  try {
+    return String((await getDoc(doc(db, 'roles', uid))).data()?.payPhone || '');
+  } catch {
+    return '';
+  }
+}
+
 export async function setDriverBlocked(uid: string, blocked: boolean): Promise<void> {
   refuseDemo(uid);
   await updateDoc(doc(db, 'roles', uid), { role: blocked ? 'driver_blocked' : 'driver', blocked });
@@ -340,7 +371,7 @@ export interface DriverBalance {
   cancelled: number;
 }
 
-const driverNet = (price: number, pct: number) => price - Math.min(price, Math.max(0, Math.round(price * (Math.min(35, Math.max(1, pct)) / 100))));
+export const driverNet = (price: number, pct: number) => price - Math.min(price, Math.max(0, Math.round(price * (Math.min(35, Math.max(1, pct)) / 100))));
 
 // ---------- state tax (config/tax) ----------
 /** A time span in which the tax is withheld; past spans keep their own rates. to = 0: still running. */
@@ -856,7 +887,7 @@ export async function assignDriver(rideId: string, driverId: string, dispatcherU
   refuseDemo(rideId);
   refuseDemo(driverId);
   const r = (await getDoc(doc(db, 'roles', driverId))).data() || {};
-  await updateDoc(doc(db, 'rides', rideId), {
+  const change = {
     status: 'ASSIGNED',
     driverId,
     driverName: String(r.name || 'Водитель').slice(0, 80),
@@ -865,11 +896,16 @@ export async function assignDriver(rideId: string, driverId: string, dispatcherU
     driverPayPhone: String(r.payPhone || '').slice(0, 20),
     assignedBy: dispatcherUid,
     updatedAt: serverTimestamp()
-  });
+  };
+  const ref = doc(db, 'rides', rideId);
+  // Without the time if the database does not accept the new field yet.
+  await updateDoc(ref, { ...change, acceptedAt: serverTimestamp() }).catch(() => updateDoc(ref, change));
 }
 
 /** Only the passenger (or the dispatcher who placed a phone order) can cancel by the rules. */
 export async function cancelOwnRide(rideId: string, reason: string): Promise<void> {
   refuseDemo(rideId);
-  await updateDoc(doc(db, 'rides', rideId), { status: 'CANCELLED', cancelReason: reason.slice(0, 100), updatedAt: serverTimestamp() });
+  const ref = doc(db, 'rides', rideId);
+  const change = { status: 'CANCELLED', cancelReason: reason.slice(0, 100), updatedAt: serverTimestamp() };
+  await updateDoc(ref, { ...change, cancelledAt: serverTimestamp() }).catch(() => updateDoc(ref, change));
 }
