@@ -88,15 +88,24 @@ export function rideFromDoc(id: string, d: any): AppRide {
   };
 }
 
-/** Rides created since a moment (stats and the live board). */
-export function watchRidesSince(fromMillis: number, onData: (rides: AppRide[]) => void, onError: (e: Error) => void) {
+/** Rides created in [from, end), newest first (statistics). */
+export function watchRidesBetween(fromMillis: number, endMillis: number, onData: (rides: AppRide[]) => void, onError: (e: Error) => void) {
   const q = query(
     collection(db, 'rides'),
     where('createdAt', '>=', Timestamp.fromMillis(fromMillis)),
+    where('createdAt', '<', Timestamp.fromMillis(endMillis)),
     orderBy('createdAt', 'desc'),
-    limit(1000)
+    limit(5000)
   );
   return onSnapshot(q, (s) => onData(s.docs.map((d) => rideFromDoc(d.id, d.data()))), onError);
+}
+
+/** Passengers who ordered before the period; everyone else in it is new. */
+export async function fetchEarlierPassengers(beforeMillis: number): Promise<Set<string>> {
+  const s = await getDocs(
+    query(collection(db, 'rides'), where('createdAt', '<', Timestamp.fromMillis(beforeMillis)), orderBy('createdAt', 'desc'), limit(5000))
+  );
+  return new Set(s.docs.map((d) => String(d.data().passengerId || '')));
 }
 
 /** Active and booked rides (whatever their age). */

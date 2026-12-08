@@ -41,7 +41,8 @@ import {
   watchApplications,
   watchConfig,
   watchDrivers,
-  watchRidesSince,
+  watchRidesBetween,
+  fetchEarlierPassengers,
   watchTickets
 } from '../../services/ownerService';
 
@@ -120,8 +121,6 @@ export const OwnerWebPanel: React.FC<Props> = ({ authUser, onGoogleLogin, onExit
   const [tab, setTab] = useState<Tab>('live');
   const [error, setError] = useState<string | null>(null);
   const [active, setActive] = useState<AppRide[]>([]);
-  const [recent, setRecent] = useState<AppRide[]>([]);
-  const [days, setDays] = useState(1);
   const [apps, setApps] = useState<DriverApplication[]>([]);
   const [drivers, setDrivers] = useState<DriverRow[]>([]);
   const [tickets, setTickets] = useState<SupportTicket[]>([]);
@@ -143,15 +142,6 @@ export const OwnerWebPanel: React.FC<Props> = ({ authUser, onGoogleLogin, onExit
     const u1 = watchActiveRides(setActive, onErr);
     return () => u1();
   }, [isStaff]);
-
-  useEffect(() => {
-    if (!isStaff) return;
-    const from = new Date();
-    from.setHours(0, 0, 0, 0);
-    from.setDate(from.getDate() - (days - 1));
-    const u = watchRidesSince(from.getTime(), setRecent, onErr);
-    return () => u();
-  }, [isStaff, days]);
 
   useEffect(() => {
     if (!isAdmin) return;
@@ -226,7 +216,7 @@ export const OwnerWebPanel: React.FC<Props> = ({ authUser, onGoogleLogin, onExit
       </nav>
 
       {tab === 'live' && <LiveTab rides={active} dispatcherUid={authUser.uid} cfg={cfg} />}
-      {tab === 'stats' && <StatsTab rides={recent} days={days} setDays={setDays} cfg={cfg} taxPeriods={taxPeriods} />}
+      {tab === 'stats' && <StatsTab cfg={cfg} taxPeriods={taxPeriods} />}
       {tab === 'apps' && isAdmin && <AppsTab apps={apps} />}
       {tab === 'drivers' && isAdmin && <DriversTab drivers={drivers} cfg={cfg} taxPeriods={taxPeriods} />}
       {tab === 'prices' && isAdmin && <PricesTab cfg={cfg} drivers={drivers} taxPeriods={taxPeriods} />}
@@ -478,76 +468,235 @@ const AddressSearch: React.FC<{
 };
 
 // ------------------------------------------------------------------ stats
-const StatsTab: React.FC<{ rides: AppRide[]; days: number; setDays: (d: number) => void; cfg: AppConfig; taxPeriods: TaxPeriod[] }> = ({ rides, days, setDays, cfg, taxPeriods }) => {
-  const done = rides.filter((r) => r.status === 'COMPLETED');
+const DAY = 24 * 60 * 60_000;
+const COLOR = { done: '#0d9488', none: '#e5484d', cancelled: '#f5a524', other: '#a3a3a3' };
+
+/** "No driver": cancelled before anybody accepted the order. */
+const outcome = (r: AppRide): keyof typeof COLOR =>
+  r.status === 'COMPLETED' ? 'done' : r.status === 'CANCELLED' ? (r.driverId ? 'cancelled' : 'none') : 'other';
+
+const dayStart = (t: number) => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); };
+/** yyyy-mm-dd of the local day, as date inputs use it. */
+const isoDay = (t: number) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const shortDay = (t: number) => new Date(t).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' });
+
+const StackedBars: React.FC<{ bars: { label: string; title: string; parts: [string, number][] }[] }> = ({ bars }) => {
+  const max = Math.max(1, ...bars.map((b) => b.parts.reduce((n, p) => n + p[1], 0)));
+  const every = Math.ceil(bars.length / 12);
+  return (
+    <div className="flex items-end gap-0.5 h-32">
+      {bars.map((b, i) => (
+        <div key={i} className="flex-1 min-w-0 flex flex-col justify-end h-full" title={b.title}>
+          {b.parts.map(([color, n], k) => (n > 0 ? <div key={k} style={{ height: `${(n / max) * 80}%`, minHeight: 3, background: color }} /> : null))}
+          <div className="text-[10px] text-neutral-500 text-center h-4 whitespace-nowrap">{i % every === 0 ? b.label : ''}</div>
+        </div>
+      ))}
+    </div>
+  );
+};
+
+const Legend: React.FC = () => (
+  <div className="flex flex-wrap gap-3 text-xs text-neutral-600 mt-2">
+    {([['done', 'выполнено'], ['none', 'нет водителя'], ['cancelled', 'отменено'], ['other', 'в работе']] as const).map(([k, label]) => (
+      <span key={k}><span className="inline-block w-2.5 h-2.5 rounded-full mr-1" style={{ background: COLOR[k] }} />{label}</span>
+    ))}
+  </div>
+);
+
+/** Where orders were left without a car. */
+const UnservedMap: React.FC<{ rides: AppRide[] }> = ({ rides }) => {
+  const el = useRef<HTMLDivElement>(null);
+  const map = useRef<L.Map | null>(null);
+  const layer = useRef<L.LayerGroup | null>(null);
+  useEffect(() => {
+    if (!el.current || map.current) return;
+    map.current = L.map(el.current, { zoomControl: true }).setView([42.8746, 74.6122], 11);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap' }).addTo(map.current);
+    layer.current = L.layerGroup().addTo(map.current);
+    return () => { map.current?.remove(); map.current = null; };
+  }, []);
+  const points = rides.filter((r) => r.pickupLat);
+  const key = points.map((r) => r.id).join();
+  useEffect(() => {
+    if (!layer.current || !map.current) return;
+    layer.current.clearLayers();
+    points.forEach((r) => {
+      L.circleMarker([r.pickupLat, r.pickupLng], { radius: 7, stroke: false, fillColor: COLOR.none, fillOpacity: 0.6 })
+        .bindTooltip(tooltipText(`${fmt(r.createdAt)}: ${r.pickupAddress}`))
+        .addTo(layer.current!);
+    });
+    if (points.length > 0) map.current.fitBounds(L.latLngBounds(points.map((r) => [r.pickupLat, r.pickupLng])).pad(0.2), { maxZoom: 14 });
+  }, [key]);
+  return <div ref={el} style={{ height: 300, borderRadius: 12 }} />;
+};
+
+const StatsTab: React.FC<{ cfg: AppConfig; taxPeriods: TaxPeriod[] }> = ({ cfg, taxPeriods }) => {
+  const today = dayStart(Date.now());
+  const [period, setPeriod] = useState<number | 'custom'>(7);
+  const [fromDay, setFromDay] = useState(() => isoDay(today - 6 * DAY));
+  const [toDay, setToDay] = useState(() => isoDay(today));
+  const [city, setCity] = useState('');
+  const [all, setAll] = useState<AppRide[]>([]);
+  const [earlier, setEarlier] = useState<Set<string> | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+
+  const parsed = (v: string) => new Date(`${v}T00:00:00`).getTime();
+  const to = period === 'custom' ? parsed(toDay) || today : today;
+  const from = Math.min(period === 'custom' ? parsed(fromDay) || today : today - (period - 1) * DAY, to);
+  const end = dayStart(to + DAY + DAY / 2);
+
+  useEffect(() => {
+    setErr(null);
+    return watchRidesBetween(from, end, setAll, (e) => setErr(e.message));
+  }, [from, end]);
+  useEffect(() => {
+    let alive = true;
+    setEarlier(null);
+    fetchEarlierPassengers(from).then((p) => alive && setEarlier(p)).catch(() => {});
+    return () => { alive = false; };
+  }, [from]);
+
+  const cities = [...new Set(all.map((r) => r.city).filter(Boolean))].sort();
+  const rides = city ? all.filter((r) => r.city === city) : all;
+  const by = (k: keyof typeof COLOR) => rides.filter((r) => outcome(r) === k);
+  const done = by('done');
+  const none = by('none');
+  const cancelled = by('cancelled');
+  const other = by('other');
+  const share = (n: number) => (rides.length ? Math.round((n / rides.length) * 100) : 0);
   const revenue = done.reduce((s, r) => s + r.priceSom, 0);
   const commission = Math.round((revenue * cfg.commissionPercent) / 100);
-  const cancelled = rides.filter((r) => r.status === 'CANCELLED');
-  const reasons = useMemo(() => {
-    const m: Record<string, number> = {};
-    cancelled.forEach((r) => { const k = r.cancelReason || 'Без причины'; m[k] = (m[k] || 0) + 1; });
-    return Object.entries(m).sort((a, b) => b[1] - a[1]);
-  }, [cancelled]);
-  const top = useMemo(() => {
-    const m: Record<string, { trips: number; sum: number }> = {};
-    done.forEach((r) => { const k = r.driverName || 'Без имени'; m[k] = m[k] || { trips: 0, sum: 0 }; m[k].trips++; m[k].sum += r.priceSom; });
-    return Object.entries(m).sort((a, b) => b[1].trips - a[1].trips).slice(0, 10);
-  }, [done]);
+  const tax = taxOfRides(done, taxPeriods);
+  const newPassengers = earlier ? new Set(rides.map((r) => r.passengerId).filter((id) => id && !earlier.has(id))).size : null;
+
+  const parts = (list: AppRide[]): [string, number][] =>
+    (['other', 'none', 'cancelled', 'done'] as const).map((k) => [COLOR[k], list.filter((r) => outcome(r) === k).length]);
+  const describe = (list: AppRide[]) =>
+    `заказов ${list.length}, выполнено ${list.filter((r) => outcome(r) === 'done').length}, без водителя ${list.filter((r) => outcome(r) === 'none').length}`;
+
+  // One bar per day; long periods are shown by weeks.
+  const dayCount = Math.max(1, Math.round((end - from) / DAY));
+  const step = dayCount > 31 ? 7 : 1;
+  const days = Array.from({ length: Math.ceil(dayCount / step) }, (_, i) => {
+    const start = dayStart(from + i * step * DAY + DAY / 2);
+    const stop = dayStart(from + (i + 1) * step * DAY + DAY / 2);
+    const list = rides.filter((r) => r.createdAt >= start && r.createdAt < stop);
+    return { label: shortDay(start), title: `${shortDay(start)}: ${describe(list)}`, parts: parts(list) };
+  });
+  const hours = Array.from({ length: 24 }, (_, h) => {
+    const list = rides.filter((r) => new Date(r.createdAt).getHours() === h);
+    return { label: String(h).padStart(2, '0'), title: `${h}:00 — ${describe(list)}`, parts: parts(list) };
+  });
+
+  const reasons = Object.entries(
+    [...none, ...cancelled].reduce<Record<string, number>>((m, r) => { const k = r.cancelReason || 'Без причины'; m[k] = (m[k] || 0) + 1; return m; }, {})
+  ).sort((a, b) => b[1] - a[1]).slice(0, 8);
+  const top = Object.entries(
+    done.reduce<Record<string, { trips: number; sum: number }>>((m, r) => {
+      const k = r.driverName || 'Без имени';
+      m[k] = m[k] || { trips: 0, sum: 0 };
+      m[k].trips++;
+      m[k].sum += r.priceSom;
+      return m;
+    }, {})
+  ).sort((a, b) => b[1].trips - a[1].trips).slice(0, 10);
+
   const exportCsv = () => {
     const head = ['Дата', 'Город', 'Откуда', 'Куда', 'Тариф', 'Цена', 'Статус', 'Оплата', 'Пассажир', 'Водитель', 'Причина отмены'];
     const rows = rides.map((r) => [fmt(r.createdAt), r.city, r.pickupAddress, r.dropoffAddress, r.tariffName, r.priceSom, STATUS_RU[r.status] || r.status, r.paymentMethod, r.passengerName, r.driverName, r.cancelReason]);
-    const csv = '﻿' + [head, ...rows].map((row) => row.map((c) => `"${String(c ?? '').replace(/"/g, '""')}"`).join(';')).join('\n');
+    // A leading = + - @ would run as a formula in Excel.
+    const cell = (c: unknown) => `"${String(c ?? '').replace(/"/g, '""').replace(/^[=+\-@]/, "'$&")}"`;
+    const csv = '\ufeff' + [head, ...rows].map((row) => row.map(cell).join(';')).join('\n');
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-    a.download = `kgtaxi-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `kgtaxi-${isoDay(from)}_${isoDay(to)}.csv`;
     a.click();
   };
-  const byDay = Array.from({ length: days }, (_, i) => {
-    const d = new Date();
-    d.setDate(d.getDate() - (days - 1 - i));
-    const key = d.toDateString();
-    return { key, label: d.toLocaleDateString('ru-RU', days > 7 ? { day: 'numeric' } : { weekday: 'short' }), count: done.filter((r) => new Date(r.createdAt).toDateString() === key).length };
-  });
-  const maxDay = Math.max(1, ...byDay.map((d) => d.count));
-  const tax = taxOfRides(done, taxPeriods);
+
+  // Ring of outcomes.
+  let angle = 0;
+  const ring = ([['done', done], ['none', none], ['cancelled', cancelled], ['other', other]] as const)
+    .map(([k, list]) => {
+      const start = angle;
+      angle += rides.length ? (list.length / rides.length) * 100 : 0;
+      return `${COLOR[k]} ${start}% ${angle}%`;
+    })
+    .join(', ');
+
   return (
     <div className="space-y-4">
-      <div className="flex gap-2 flex-wrap items-center justify-between">
-        <Chips items={[[1, 'Сегодня'], [7, '7 дней'], [30, '30 дней']]} value={days} onChange={setDays} />
-        <button className={btn} onClick={exportCsv}>Скачать Excel</button>
+      <div className="flex gap-2 flex-wrap items-center">
+        <Chips<number | 'custom'> items={[[1, 'Сегодня'], [7, '7 дней'], [30, '30 дней'], [90, '90 дней'], ['custom', '📅 Даты']]} value={period} onChange={setPeriod} />
+        <select className="px-3 py-2 rounded-xl border border-neutral-300 text-sm bg-white" value={city} onChange={(e) => setCity(e.target.value)} aria-label="Город">
+          <option value="">Все города</option>
+          {cities.map((n) => <option key={n} value={n}>{n}</option>)}
+        </select>
+        <button className={`${btn} ml-auto`} onClick={exportCsv} disabled={rides.length === 0}>Скачать Excel</button>
       </div>
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <Stat label={`Выполнено из ${rides.length} заказов`} value={done.length} />
-        <Stat label="Сумма заказов" value={som(revenue)} />
-        <Stat label={`Ваш доход (комиссия ${cfg.commissionPercent}%)`} value={som(commission)} />
-        <Stat label="Налог государству" value={taxPeriods.length === 0 ? 'выключен' : som(tax)} />
-      </div>
-      {days > 1 && (
-        <div className={card}>
-          <div className="font-bold mb-2">Выполненные заказы по дням</div>
-          <div className="flex items-end gap-1 h-28">
-            {byDay.map((d) => (
-              <div key={d.key} className="flex-1 flex flex-col items-center justify-end h-full" title={`${d.key}: ${d.count}`}>
-                {d.count > 0 && days <= 7 && <div className="text-xs">{d.count}</div>}
-                <div className="w-full bg-teal-500 rounded" style={{ height: `${(d.count / maxDay) * 70}%`, minHeight: d.count ? 4 : 1 }} />
-                <div className="text-[10px] text-neutral-500 mt-1">{d.label}</div>
-              </div>
-            ))}
-          </div>
+      {period === 'custom' && (
+        <div className="flex gap-2 items-center flex-wrap text-sm">
+          <input type="date" className="px-3 py-2 rounded-xl border border-neutral-300 bg-white" value={fromDay} onChange={(e) => setFromDay(e.target.value)} aria-label="С даты" />
+          —
+          <input type="date" className="px-3 py-2 rounded-xl border border-neutral-300 bg-white" value={toDay} onChange={(e) => setToDay(e.target.value)} aria-label="По дату" />
         </div>
       )}
+      {err && <div className="p-3 rounded-xl bg-amber-50 text-amber-800 text-sm">Не загрузилось: {err}</div>}
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+        <Stat label={`Заказов • выполнено ${done.length}`} value={rides.length} />
+        <Stat label={`Нет водителя • ${none.length}`} value={`${share(none.length)}%`} warn={none.length > 0} />
+        <Stat label="Отменено" value={cancelled.length} />
+        <Stat label={taxPeriods.length ? `Ваш доход • налог ${som(tax)}` : `Ваш доход (комиссия ${cfg.commissionPercent}%)`} value={som(commission)} />
+        <Stat label="Новые пассажиры" value={newPassengers ?? '…'} />
+      </div>
+      <div className="text-sm text-neutral-600">Сумма выполненных заказов: <b>{som(revenue)}</b></div>
+      <div className={card}>
+        <div className="font-bold mb-2">{step === 7 ? 'Заказы по неделям' : 'Заказы по дням'}</div>
+        <StackedBars bars={days} />
+        <Legend />
+      </div>
       <div className="grid md:grid-cols-2 gap-4">
+        <div className={card}>
+          <div className="font-bold mb-2">Итоги заказов</div>
+          <div className="flex items-center gap-4">
+            <div className="w-28 h-28 rounded-full shrink-0 flex items-center justify-center" style={{ background: rides.length ? `conic-gradient(${ring})` : '#e5e5e5' }}>
+              <div className="w-20 h-20 rounded-full bg-white flex items-center justify-center font-black text-lg">{share(done.length)}%</div>
+            </div>
+            <div className="text-sm space-y-1">
+              <div>Выполнено: <b>{done.length}</b></div>
+              <div>Нет водителя: <b>{none.length}</b></div>
+              <div>Отменено: <b>{cancelled.length}</b></div>
+              {other.length > 0 && <div>В работе: <b>{other.length}</b></div>}
+            </div>
+          </div>
+        </div>
+        <div className={card}>
+          <div className="font-bold mb-2">По часам: когда не хватает машин</div>
+          <StackedBars bars={hours} />
+        </div>
+      </div>
+      <div className={card}>
+        <div className="font-bold mb-1">Где не нашлось водителя ({none.length})</div>
+        <div className="text-xs text-neutral-500 mb-2">Сюда стоит звать водителей. Это заказы, отменённые, пока их никто не принял.</div>
+        <UnservedMap rides={none} />
+      </div>
+      <div className="grid md:grid-cols-2 gap-4">
+        <div className={card}>
+          <div className="font-bold mb-2">Почему отменяют</div>
+          {reasons.length === 0 && <div className="text-sm text-neutral-500">Отмен нет.</div>}
+          {reasons.map(([k, n]) => (
+            <div key={k} className="text-sm py-1">
+              <div className="flex justify-between gap-2"><span>{k}</span><b>{n}</b></div>
+              <div className="h-2 rounded" style={{ width: `${(n / reasons[0][1]) * 100}%`, background: COLOR.cancelled }} />
+            </div>
+          ))}
+        </div>
         <div className={card}>
           <div className="font-bold mb-2">Лучшие водители</div>
           {top.length === 0 && <div className="text-sm text-neutral-500">Пока нет выполненных поездок.</div>}
           {top.map(([n, v], i) => <div key={n} className="flex justify-between text-sm py-1"><span>{i + 1}. {n}</span><span>{v.trips} поезд. • {som(v.sum)}</span></div>)}
         </div>
-        <div className={card}>
-          <div className="font-bold mb-2">Почему отменяют ({cancelled.length})</div>
-          {reasons.length === 0 && <div className="text-sm text-neutral-500">Отмен нет.</div>}
-          {reasons.map(([k, n]) => <div key={k} className="flex justify-between text-sm py-1"><span>{k}</span><span className="font-bold">{n}</span></div>)}
-        </div>
       </div>
+      {all.length >= 5000 && <div className="text-xs text-amber-700">Показаны последние 5000 заказов периода. Для полного отчёта выберите период короче.</div>}
     </div>
   );
 };
