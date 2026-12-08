@@ -307,6 +307,27 @@ export async function saveTax(periods: TaxPeriod[], enabled: boolean, income: nu
   await setDoc(doc(db, 'config', 'tax'), { periods: next.slice(-40), updatedAt: serverTimestamp() });
 }
 
+/** Tax on completed orders, rounded per driver like the report. */
+export function taxOfRides(rides: { driverId: string | null; createdAt: number; priceSom: number }[], periods: TaxPeriod[]): number {
+  return periods.reduce((total, p) => {
+    const bases: Record<string, number> = {};
+    rides.forEach((r) => { if (covers(p, r.createdAt)) bases[r.driverId || ''] = (bases[r.driverId || ''] || 0) + r.priceSom; });
+    return total + Object.values(bases).reduce((sum, base) => sum + taxParts(p, base).income + taxParts(p, base).social, 0);
+  }, 0);
+}
+
+export async function setDriverTariffs(uid: string, tariffs: string[]): Promise<void> {
+  await updateDoc(doc(db, 'roles', uid), { tariffs: tariffs.slice(0, 25) });
+}
+
+/** Route and driver of the ride a support message is about. */
+export async function fetchTicketRide(rideId: string): Promise<{ route: string; driver: string; phone: string } | null> {
+  const ride = (await getDoc(doc(db, 'rides', rideId))).data();
+  if (!ride) return null;
+  const role = ride.driverId ? (await getDoc(doc(db, 'roles', ride.driverId))).data() : undefined;
+  return { route: `${ride.pickupAddress || '?'} → ${ride.dropoffAddress || '?'}`, driver: ride.driverName || '', phone: role?.payPhone || '' };
+}
+
 export interface TaxReportRow {
   driverId: string;
   baseSom: number;

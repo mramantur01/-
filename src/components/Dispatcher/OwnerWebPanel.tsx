@@ -26,6 +26,9 @@ import {
   fetchMyRole,
   fetchPhotos,
   fetchTaxReport,
+  fetchTicketRide,
+  setDriverTariffs,
+  taxOfRides,
   saveTax,
   watchTax,
   TaxPeriod,
@@ -58,9 +61,52 @@ const fmt = (t: number) => (t ? new Date(t).toLocaleString('ru-RU', { day: '2-di
 const som = (n: number) => `${Math.round(n).toLocaleString('ru-RU')} сом`;
 
 const card = 'bg-white rounded-2xl border border-neutral-200 p-4';
-const btn = 'px-3 py-2 rounded-xl text-sm font-semibold border border-neutral-300 hover:bg-neutral-50';
-const btnDark = 'px-3 py-2 rounded-xl text-sm font-semibold bg-black text-white hover:bg-neutral-800';
-const input = 'w-full px-3 py-2 rounded-xl border border-neutral-300 text-sm';
+const btn = 'inline-block px-3 py-2 rounded-xl text-sm font-semibold border border-teal-500 text-teal-800 bg-white hover:bg-teal-50 disabled:opacity-50';
+const btnDark = 'inline-block px-3 py-2 rounded-xl text-sm font-semibold bg-teal-600 text-white hover:bg-teal-700 disabled:opacity-50';
+const btnRed = 'inline-block px-3 py-2 rounded-xl text-sm font-semibold border border-red-300 text-red-700 bg-white hover:bg-red-50';
+const input = 'w-full px-3 py-2 rounded-xl border border-neutral-300 text-sm bg-white';
+
+const Chips = <T extends string | number>({ items, value, onChange }: { items: [T, string][]; value: T; onChange: (v: T) => void }) => (
+  <div className="flex flex-wrap gap-2">
+    {items.map(([id, label]) => (
+      <button
+        key={id}
+        onClick={() => onChange(id)}
+        className={`px-4 py-2 rounded-full text-sm font-semibold border ${value === id ? 'bg-neutral-900 border-neutral-900 text-white' : 'bg-white border-neutral-200'}`}
+      >
+        {label}
+      </button>
+    ))}
+  </div>
+);
+
+const telHref = (phone: string) => `tel:${phone.replace(/[^+\d]/g, '')}`;
+/** WhatsApp needs the number with the country code and without "+". */
+const waHref = (phone: string) => {
+  let d = phone.replace(/\D/g, '');
+  if (d.length === 10 && d.startsWith('0')) d = `996${d.slice(1)}`;
+  if (d.length === 9) d = `996${d}`;
+  return `https://wa.me/${d}`;
+};
+
+const ago = (t: number) => {
+  const min = Math.max(0, Math.round((Date.now() - t) / 60000));
+  if (min < 60) return `${min} мин назад`;
+  if (min < 24 * 60) return `${Math.floor(min / 60)} ч назад`;
+  return fmt(t);
+};
+
+const kmBetween = (aLat: number, aLng: number, bLat: number, bLng: number) =>
+  Math.hypot((aLat - bLat) * 111, (aLng - bLng) * 111 * Math.cos((aLat * Math.PI) / 180));
+
+/** Cars on the line right now (stale ones hidden). */
+const useCars = () => {
+  const [all, setAll] = useState<DriverLocation[]>([]);
+  const [, setTick] = useState(0);
+  useEffect(() => watchDriverLocations(setAll), []);
+  useEffect(() => { const t = setInterval(() => setTick((n) => n + 1), 30_000); return () => clearInterval(t); }, []);
+  return all.filter((c) => Date.now() - c.updatedAt < STALE_AFTER_MS);
+};
 
 interface Props {
   authUser: User | null;
@@ -136,22 +182,24 @@ export const OwnerWebPanel: React.FC<Props> = ({ authUser, onGoogleLogin, onExit
 
   const pendingApps = apps.filter((a) => a.status === 'pending').length;
   const openTickets = tickets.filter((t) => t.status === 'open').length;
-  const tabs: [Tab, string][] = [
-    ['live', `Заказы сейчас (${active.length})`],
-    ['stats', 'Статистика'],
+  const waiting = active.filter((r) => r.status === 'SEARCHING' && !r.scheduledAt).length;
+  // The number is shown only where something waits for the owner.
+  const tabs: [Tab, string, number][] = [
+    ['live', 'Заказы', waiting],
+    ['stats', 'Статистика', 0],
     ...(isAdmin
       ? ([
-          ['apps', `Заявки (${pendingApps})`],
-          ['drivers', `Водители (${drivers.length})`],
-          ['prices', 'Цены и правила'],
-          ['support', `Поддержка (${openTickets})`]
-        ] as [Tab, string][])
+          ['apps', 'Заявки', pendingApps],
+          ['drivers', 'Водители', 0],
+          ['prices', 'Цены и правила', 0],
+          ['support', 'Поддержка', openTickets]
+        ] as [Tab, string, number][])
       : [])
   ];
 
   return (
     <div className="max-w-6xl mx-auto">
-      <div className="flex items-center justify-between mb-4 gap-3 flex-wrap">
+      <div className="flex items-center justify-between mb-3 gap-3 flex-wrap">
         <div>
           <h1 className="text-2xl font-black">Диспетчерская KG Taxi</h1>
           <p className="text-sm text-neutral-500">{isAdmin ? 'Владелец' : 'Диспетчер'} • данные приложения в реальном времени</p>
@@ -164,20 +212,21 @@ export const OwnerWebPanel: React.FC<Props> = ({ authUser, onGoogleLogin, onExit
           <button className="ml-2 underline" onClick={() => setError(null)}>Скрыть</button>
         </div>
       )}
-      <div className="flex gap-2 overflow-x-auto mb-4">
-        {tabs.map(([id, label]) => (
+      <nav className="flex flex-wrap gap-1 bg-teal-700 rounded-2xl p-2 mb-4">
+        {tabs.map(([id, label, count]) => (
           <button
             key={id}
             onClick={() => setTab(id)}
-            className={`px-4 py-2 rounded-full text-sm font-semibold whitespace-nowrap ${tab === id ? 'bg-black text-white' : 'bg-white border border-neutral-200'}`}
+            className={`px-4 py-2 rounded-xl text-sm font-semibold whitespace-nowrap ${tab === id ? 'bg-white text-teal-800' : 'text-white hover:bg-teal-600'}`}
           >
             {label}
+            {count > 0 && <span className="ml-1.5 px-1.5 rounded-lg bg-amber-300 text-neutral-900">{count}</span>}
           </button>
         ))}
-      </div>
+      </nav>
 
       {tab === 'live' && <LiveTab rides={active} dispatcherUid={authUser.uid} cfg={cfg} />}
-      {tab === 'stats' && <StatsTab rides={recent} days={days} setDays={setDays} cfg={cfg} />}
+      {tab === 'stats' && <StatsTab rides={recent} days={days} setDays={setDays} cfg={cfg} taxPeriods={taxPeriods} />}
       {tab === 'apps' && isAdmin && <AppsTab apps={apps} />}
       {tab === 'drivers' && isAdmin && <DriversTab drivers={drivers} cfg={cfg} taxPeriods={taxPeriods} />}
       {tab === 'prices' && isAdmin && <PricesTab cfg={cfg} drivers={drivers} taxPeriods={taxPeriods} />}
@@ -200,59 +249,64 @@ const LiveTab: React.FC<{ rides: AppRide[]; dispatcherUid: string; cfg: AppConfi
   const [msg, setMsg] = useState<string | null>(null);
   const searching = rides.filter((r) => r.status === 'SEARCHING');
   const onWay = rides.filter((r) => ['ASSIGNED', 'ARRIVED', 'IN_PROGRESS'].includes(r.status));
+  const free = useCars().filter((c) => !c.busy);
   const now = Date.now();
+  // Orders still without a driver come first.
+  const ordered = [...rides].sort((a, b) => Number(b.status === 'SEARCHING') - Number(a.status === 'SEARCHING'));
   return (
-    <div className="grid lg:grid-cols-[1.2fr_1fr] gap-4">
-      <div className="space-y-4">
-        <RidesMap rides={rides} />
-        <div className="grid grid-cols-3 gap-3">
-          <Stat label="Ищут водителя" value={searching.length} warn={searching.some((r) => now - r.createdAt > 5 * 60_000)} />
-          <Stat label="В пути" value={onWay.length} />
-          <Stat label="Предзаказы" value={rides.filter((r) => r.status === 'BOOKED' || r.scheduledAt).length} />
-        </div>
+    <div className="space-y-3">
+      <button className={`${btnDark} w-full !py-3 !text-base`} onClick={() => setShowPhone(true)}>+ Заказ по телефону</button>
+      {msg && <div className="p-3 rounded-xl bg-emerald-50 text-emerald-800 text-sm">{msg}</div>}
+      <div className="grid grid-cols-3 gap-3">
+        <Stat label="Ждут водителя" value={searching.length} warn={searching.some((r) => now - r.createdAt > 5 * 60_000)} />
+        <Stat label="В поездке" value={onWay.length} />
+        <Stat label="Свободные машины" value={free.length} />
       </div>
-      <div className="space-y-3">
-        <button className={`${btnDark} w-full py-3`} onClick={() => setShowPhone(true)}>+ Заказ по телефону</button>
-        {msg && <div className="p-3 rounded-xl bg-emerald-50 text-emerald-800 text-sm">{msg}</div>}
-        {rides.length === 0 && <div className={`${card} text-sm text-neutral-500`}>Сейчас активных заказов нет.</div>}
-        {rides.map((r) => {
-          const waitMin = Math.round((now - r.createdAt) / 60000);
-          const late = r.status === 'SEARCHING' && waitMin >= 5 && !r.scheduledAt;
-          return (
-            <div key={r.id} className={`${card} ${late ? 'border-red-300 bg-red-50' : ''}`}>
-              <div className="flex justify-between gap-2">
-                <div className="font-bold">{r.tariffName} • {r.city}</div>
-                <div className="font-black">{som(r.priceSom)}</div>
+      <div className="grid lg:grid-cols-[1.2fr_1fr] gap-4 items-start">
+        <RidesMap rides={rides} />
+        <div className="space-y-3">
+          {rides.length === 0 && <div className={`${card} text-sm text-neutral-500`}>Сейчас активных заказов нет.</div>}
+          {ordered.map((r) => {
+            const waitMin = Math.round((now - r.createdAt) / 60000);
+            const late = r.status === 'SEARCHING' && waitMin >= 5 && !r.scheduledAt;
+            const near = free.filter((c) => r.pickupLat && kmBetween(r.pickupLat, r.pickupLng, c.lat, c.lng) <= 3).length;
+            return (
+              <div key={r.id} className={`rounded-2xl border p-4 ${late ? 'border-red-300 bg-red-50' : 'border-neutral-200 bg-white'}`}>
+                <div className="flex justify-between gap-2">
+                  <div className={`font-bold ${late ? 'text-red-700' : ''}`}>
+                    {r.status === 'SEARCHING' && !r.scheduledAt ? `Ждёт ${waitMin} мин` : STATUS_RU[r.status] || r.status}
+                    {r.scheduledAt ? ` • на ${fmt(r.scheduledAt)}` : ''} • {r.tariffName}
+                  </div>
+                  <div className="font-black whitespace-nowrap">{som(r.priceSom)}</div>
+                </div>
+                <div className="text-sm mt-1">{r.pickupAddress}</div>
+                <div className="text-sm text-neutral-500">→ {r.dropoffAddress}</div>
+                <div className="text-xs mt-1 text-neutral-600">
+                  {r.city} • {r.passengerName}
+                  {r.driverName ? ` • водитель ${r.driverName} ${r.driverCar} ${r.driverPlate}` : ''}
+                </div>
+                {r.comment && <div className="text-xs text-amber-700 mt-1">{r.comment.replace(/ • PIN \d{4}/, '')}</div>}
+                <div className="flex flex-wrap items-center gap-2 mt-2">
+                  {r.passengerPhone && <a className={btnDark} href={telHref(r.passengerPhone)}>Позвонить пассажиру</a>}
+                  {r.status === 'SEARCHING' && <span className="text-sm text-neutral-600">Свободных рядом (3 км): <b>{near}</b></span>}
+                  {r.passengerId === dispatcherUid && ['SEARCHING', 'BOOKED', 'ASSIGNED', 'ARRIVED'].includes(r.status) && (
+                    <button
+                      className={btnRed}
+                      onClick={async () => {
+                        try { await cancelOwnRide(r.id, 'Отменил диспетчер'); setMsg('Заказ отменён'); } catch (e: any) { setMsg(e.message); }
+                      }}
+                    >
+                      Отменить
+                    </button>
+                  )}
+                </div>
               </div>
-              <div className="text-sm mt-1">{r.pickupAddress}</div>
-              <div className="text-sm text-neutral-500">→ {r.dropoffAddress}</div>
-              <div className="text-xs mt-2 flex flex-wrap gap-x-3 gap-y-1">
-                <span className={late ? 'text-red-700 font-bold' : 'text-neutral-600'}>
-                  {STATUS_RU[r.status] || r.status}
-                  {r.status === 'SEARCHING' && !r.scheduledAt ? ` • ${waitMin} мин` : ''}
-                  {r.scheduledAt ? ` • на ${fmt(r.scheduledAt)}` : ''}
-                </span>
-                <span>Пассажир: {r.passengerName}{r.passengerPhone ? ` • ${r.passengerPhone}` : ''}</span>
-                {r.driverName && <span>Водитель: {r.driverName} {r.driverCar} {r.driverPlate}</span>}
-              </div>
-              {r.comment && <div className="text-xs text-amber-700 mt-1">{r.comment.replace(/ • PIN \d{4}/, '')}</div>}
-              {r.passengerId === dispatcherUid && ['SEARCHING', 'BOOKED', 'ASSIGNED', 'ARRIVED'].includes(r.status) && (
-                <button
-                  className={`${btn} mt-2 text-red-700`}
-                  onClick={async () => {
-                    try { await cancelOwnRide(r.id, 'Отменил диспетчер'); setMsg('Заказ отменён'); } catch (e: any) { setMsg(e.message); }
-                  }}
-                >
-                  Отменить
-                </button>
-              )}
-            </div>
-          );
-        })}
-        <p className="text-xs text-neutral-500">
-          Красным — заказ ждёт водителя больше 5 минут: позвоните пассажиру или водителям рядом.
-          Отменить можно заказы, которые создал диспетчер по телефону; заказ пассажира отменяет сам пассажир.
-        </p>
+            );
+          })}
+          <p className="text-xs text-neutral-500">
+            Красным — заказ ждёт водителя больше 5 минут. Отменить можно заказы, созданные по телефону; заказ пассажира отменяет сам пассажир.
+          </p>
+        </div>
       </div>
       {showPhone && (
         <PhoneOrderDialog
@@ -424,7 +478,7 @@ const AddressSearch: React.FC<{
 };
 
 // ------------------------------------------------------------------ stats
-const StatsTab: React.FC<{ rides: AppRide[]; days: number; setDays: (d: number) => void; cfg: AppConfig }> = ({ rides, days, setDays, cfg }) => {
+const StatsTab: React.FC<{ rides: AppRide[]; days: number; setDays: (d: number) => void; cfg: AppConfig; taxPeriods: TaxPeriod[] }> = ({ rides, days, setDays, cfg, taxPeriods }) => {
   const done = rides.filter((r) => r.status === 'COMPLETED');
   const revenue = done.reduce((s, r) => s + r.priceSom, 0);
   const commission = Math.round((revenue * cfg.commissionPercent) / 100);
@@ -448,20 +502,40 @@ const StatsTab: React.FC<{ rides: AppRide[]; days: number; setDays: (d: number) 
     a.download = `kgtaxi-${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
   };
+  const byDay = Array.from({ length: days }, (_, i) => {
+    const d = new Date();
+    d.setDate(d.getDate() - (days - 1 - i));
+    const key = d.toDateString();
+    return { key, label: d.toLocaleDateString('ru-RU', days > 7 ? { day: 'numeric' } : { weekday: 'short' }), count: done.filter((r) => new Date(r.createdAt).toDateString() === key).length };
+  });
+  const maxDay = Math.max(1, ...byDay.map((d) => d.count));
+  const tax = taxOfRides(done, taxPeriods);
   return (
     <div className="space-y-4">
-      <div className="flex gap-2">
-        {[[1, 'Сегодня'], [7, '7 дней'], [30, '30 дней']].map(([d, l]) => (
-          <button key={d} onClick={() => setDays(d as number)} className={`px-4 py-2 rounded-full text-sm font-semibold ${days === d ? 'bg-black text-white' : 'bg-white border border-neutral-200'}`}>{l}</button>
-        ))}
-        <button className={`${btn} ml-auto`} onClick={exportCsv}>Скачать Excel (CSV)</button>
+      <div className="flex gap-2 flex-wrap items-center justify-between">
+        <Chips items={[[1, 'Сегодня'], [7, '7 дней'], [30, '30 дней']]} value={days} onChange={setDays} />
+        <button className={btn} onClick={exportCsv}>Скачать Excel</button>
       </div>
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <Stat label="Заказов" value={rides.length} />
-        <Stat label="Выполнено" value={done.length} />
-        <Stat label="Выручка" value={som(revenue)} />
-        <Stat label={`Комиссия ${cfg.commissionPercent}%`} value={som(commission)} />
+        <Stat label={`Выполнено из ${rides.length} заказов`} value={done.length} />
+        <Stat label="Сумма заказов" value={som(revenue)} />
+        <Stat label={`Ваш доход (комиссия ${cfg.commissionPercent}%)`} value={som(commission)} />
+        <Stat label="Налог государству" value={taxPeriods.length === 0 ? 'выключен' : som(tax)} />
       </div>
+      {days > 1 && (
+        <div className={card}>
+          <div className="font-bold mb-2">Выполненные заказы по дням</div>
+          <div className="flex items-end gap-1 h-28">
+            {byDay.map((d) => (
+              <div key={d.key} className="flex-1 flex flex-col items-center justify-end h-full" title={`${d.key}: ${d.count}`}>
+                {d.count > 0 && days <= 7 && <div className="text-xs">{d.count}</div>}
+                <div className="w-full bg-teal-500 rounded" style={{ height: `${(d.count / maxDay) * 70}%`, minHeight: d.count ? 4 : 1 }} />
+                <div className="text-[10px] text-neutral-500 mt-1">{d.label}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
       <div className="grid md:grid-cols-2 gap-4">
         <div className={card}>
           <div className="font-bold mb-2">Лучшие водители</div>
@@ -469,7 +543,7 @@ const StatsTab: React.FC<{ rides: AppRide[]; days: number; setDays: (d: number) 
           {top.map(([n, v], i) => <div key={n} className="flex justify-between text-sm py-1"><span>{i + 1}. {n}</span><span>{v.trips} поезд. • {som(v.sum)}</span></div>)}
         </div>
         <div className={card}>
-          <div className="font-bold mb-2">Причины отмен ({cancelled.length})</div>
+          <div className="font-bold mb-2">Почему отменяют ({cancelled.length})</div>
           {reasons.length === 0 && <div className="text-sm text-neutral-500">Отмен нет.</div>}
           {reasons.map(([k, n]) => <div key={k} className="flex justify-between text-sm py-1"><span>{k}</span><span className="font-bold">{n}</span></div>)}
         </div>
@@ -481,22 +555,54 @@ const StatsTab: React.FC<{ rides: AppRide[]; days: number; setDays: (d: number) 
 // ------------------------------------------------------------------ applications
 const AppsTab: React.FC<{ apps: DriverApplication[] }> = ({ apps }) => {
   const [open, setOpen] = useState<DriverApplication | null>(null);
-  if (apps.length === 0) return <div className={`${card} text-sm text-neutral-500`}>Заявок пока нет.</div>;
+  const [filter, setFilter] = useState<'pending' | 'approved' | 'rejected'>('pending');
+  const count = (st: string) => apps.filter((a) => a.status === st).length;
+  const shown = apps.filter((a) => a.status === filter);
   return (
-    <div className="grid md:grid-cols-2 gap-3">
-      {apps.map((a) => (
-        <button key={a.uid} onClick={() => setOpen(a)} className={`${card} text-left hover:border-neutral-400`}>
-          <div className="flex justify-between">
-            <span className="font-bold">{a.fullName}</span>
-            <span className={`text-xs font-bold ${a.status === 'pending' ? 'text-amber-700' : a.status === 'approved' ? 'text-emerald-700' : 'text-red-700'}`}>
-              {a.status === 'pending' ? 'На проверке' : a.status === 'approved' ? 'Одобрен' : 'Отклонён'}
-            </span>
+    <div className="space-y-3">
+      <Chips
+        items={[['pending', `Новые (${count('pending')})`], ['approved', `Одобренные (${count('approved')})`], ['rejected', `Отклонённые (${count('rejected')})`]]}
+        value={filter}
+        onChange={setFilter}
+      />
+      {shown.length === 0 && <div className={`${card} text-sm text-neutral-500`}>{filter === 'pending' ? 'Новых заявок нет.' : 'Здесь пока пусто.'}</div>}
+      <div className="grid md:grid-cols-2 gap-3">
+        {shown.map((a) => (
+          <div key={a.uid} className={card}>
+            <div className="flex justify-between gap-2">
+              <span className="font-bold">{a.fullName}</span>
+              <span className="text-xs text-neutral-500">{ago(a.createdAt)}</span>
+            </div>
+            <div className="text-sm">{a.car} • {a.plate}</div>
+            <div className="text-xs text-neutral-500">{a.city} • стаж {a.experienceYears} лет</div>
+            {a.status === 'pending' && <Thumbs uid={a.uid} />}
+            {a.status === 'rejected' && a.rejectReason && <div className="text-xs text-red-700 mt-1">Причина: {a.rejectReason}</div>}
+            <div className="flex flex-wrap gap-2 mt-3">
+              <button className={a.status === 'pending' ? btnDark : btn} onClick={() => setOpen(a)}>{a.status === 'pending' ? 'Проверить и решить' : 'Открыть'}</button>
+              {a.phone && <a className={btn} href={telHref(a.phone)}>Позвонить</a>}
+            </div>
           </div>
-          <div className="text-sm text-neutral-600">{a.car} • {a.plate}</div>
-          <div className="text-xs text-neutral-500">{a.city} • {fmt(a.createdAt)}</div>
-        </button>
-      ))}
+        ))}
+      </div>
       {open && <ApplicationDialog app={open} onClose={() => setOpen(null)} />}
+    </div>
+  );
+};
+
+/** The three main photos right on the application card. */
+const Thumbs: React.FC<{ uid: string }> = ({ uid }) => {
+  const [photos, setPhotos] = useState<Record<string, string>>({});
+  useEffect(() => { fetchPhotos(uid).then(setPhotos).catch(() => {}); }, [uid]);
+  return (
+    <div className="grid grid-cols-3 gap-2 mt-2">
+      {([['license', 'Права'], ['passport', 'Паспорт'], ['car_front', 'Машина']] as const).map(([key, title]) => (
+        <div key={key}>
+          {photos[key]
+            ? <img src={photos[key]} alt={title} className="w-full h-20 object-cover rounded-lg border" />
+            : <div className="w-full h-20 rounded-lg bg-neutral-100" />}
+          <div className="text-xs text-neutral-500 text-center">{title}</div>
+        </div>
+      ))}
     </div>
   );
 };
@@ -569,46 +675,71 @@ const DriversTab: React.FC<{ drivers: DriverRow[]; cfg: AppConfig; taxPeriods: T
   };
   useEffect(load, [drivers.length, cfg.commissionPercent, cfg.goalTrips, cfg.goalBonusSom, taxPeriods]);
   const totalDebt = Object.values(bal).reduce((s, b) => s + Math.max(0, b.debtSom), 0);
+  const cars = useCars();
+  const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState<'all' | 'debt' | 'blocked'>('all');
+  const [tariffsFor, setTariffsFor] = useState<DriverRow | null>(null);
+  const debtors = drivers.filter((d) => (bal[d.uid]?.debtSom || 0) > 0);
+  const blocked = drivers.filter((d) => d.blocked);
+  const q = search.trim().toLowerCase();
+  const shown = (filter === 'debt' ? debtors : filter === 'blocked' ? blocked : drivers)
+    .filter((d) => !q || `${d.name} ${d.payPhone} ${d.car} ${d.plate}`.toLowerCase().includes(q))
+    .sort((a, b) => (bal[b.uid]?.debtSom || 0) - (bal[a.uid]?.debtSom || 0));
   if (drivers.length === 0) return <div className={`${card} text-sm text-neutral-500`}>Водителей пока нет.</div>;
   return (
     <div className="space-y-3">
-      <div className="flex gap-3 flex-wrap">
-        <Stat label="Водителей" value={drivers.filter((d) => !d.blocked).length} />
-        <Stat label="Заблокировано" value={drivers.filter((d) => d.blocked).length} />
-        <Stat label="Общий долг водителей" value={som(totalDebt)} warn={totalDebt > 0} />
+      <input className={input} placeholder="🔍 Имя, телефон или номер машины" value={search} onChange={(e) => setSearch(e.target.value)} />
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Chips
+          items={[['all', `Все (${drivers.length})`], ['debt', `Должники (${debtors.length})`], ['blocked', `Заблокированы (${blocked.length})`]]}
+          value={filter}
+          onChange={setFilter}
+        />
+        <div className="text-sm">Общий долг: <b className={totalDebt > 0 ? 'text-red-700' : 'text-emerald-700'}>{som(totalDebt)}</b></div>
       </div>
       {msg && <div className="p-3 rounded-xl bg-emerald-50 text-emerald-800 text-sm">{msg}</div>}
-      <div className="bg-white rounded-2xl border border-neutral-200 overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead className="text-left text-neutral-500">
-            <tr><th className="p-3">Водитель</th><th className="p-3">Авто</th><th className="p-3">Поездок</th><th className="p-3">Отмен</th><th className="p-3">Долг</th><th className="p-3"></th></tr>
-          </thead>
-          <tbody>
-            {drivers.map((d) => {
-              const b = bal[d.uid];
-              const limitHit = b && cfg.debtLimitSom > 0 && b.debtSom > cfg.debtLimitSom;
-              return (
-                <tr key={d.uid} className="border-t border-neutral-100">
-                  <td className="p-3"><div className={`font-semibold ${d.blocked ? 'text-neutral-400' : ''}`}>{d.name || d.uid.slice(0, 8)}</div><div className="text-xs text-neutral-500">{d.payPhone}</div></td>
-                  <td className="p-3">{d.car}<div className="text-xs text-neutral-500">{d.plate}</div></td>
-                  <td className="p-3">{b ? b.trips : '…'}</td>
-                  <td className="p-3">{b ? b.cancelled : '…'}</td>
-                  <td className={`p-3 font-bold ${b && b.debtSom > 0 ? 'text-red-700' : 'text-emerald-700'}`}>
-                    {b ? (b.debtSom > 0 ? som(b.debtSom) : 'нет') : '…'}
-                    {limitHit && <div className="text-xs font-normal">выше лимита — GO закрыт</div>}
-                  </td>
-                  <td className="p-3 whitespace-nowrap space-x-2">
-                    {b && b.debtSom > 0 && <button className={btn} onClick={() => { setPay(d); setAmount(String(b.debtSom)); }}>Принять оплату</button>}
-                    <button className={`${btn} ${d.blocked ? '' : 'text-red-700'}`} onClick={() => setDriverBlocked(d.uid, !d.blocked)}>
-                      {d.blocked ? 'Разблокировать' : 'Заблокировать'}
-                    </button>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+      {shown.length === 0 && <div className={`${card} text-sm text-neutral-500`}>Никого не нашлось.</div>}
+      <div className="grid md:grid-cols-2 gap-3">
+        {shown.map((d) => {
+          const b = bal[d.uid];
+          const car = cars.find((c) => c.id === d.uid);
+          const limitHit = b && cfg.debtLimitSom > 0 && b.debtSom > cfg.debtLimitSom;
+          return (
+            <div key={d.uid} className={card}>
+              <div className="flex justify-between gap-3">
+                <div>
+                  <div className="font-bold">{d.name || d.uid.slice(0, 8)}</div>
+                  <div className={`text-xs font-semibold ${d.blocked ? 'text-red-700' : car ? 'text-emerald-700' : 'text-neutral-400'}`}>
+                    {d.blocked ? '● заблокирован' : car ? (car.busy ? '● на заказе' : '● на линии') : '● не в сети'}
+                  </div>
+                  <div className="text-xs text-neutral-500">{d.car} • {d.plate}</div>
+                  <div className="text-xs text-neutral-500">поездок {b ? b.trips : '…'} • отмен {b ? b.cancelled : '…'}{b && b.taxSom > 0 ? ` • налог ${som(b.taxSom)}` : ''}</div>
+                </div>
+                <div className="text-right">
+                  <div className="text-xs text-neutral-500">Долг</div>
+                  <div className={`text-xl font-black ${b && b.debtSom > 0 ? 'text-red-700' : 'text-emerald-700'}`}>{b ? (b.debtSom > 0 ? som(b.debtSom) : 'нет') : '…'}</div>
+                  {limitHit && <div className="text-xs text-red-700">выше лимита — на линию нельзя</div>}
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-2 mt-3">
+                {b && b.debtSom > 0 && <button className={btnDark} onClick={() => { setPay(d); setAmount(String(b.debtSom)); }}>Принять оплату</button>}
+                <button className={btn} onClick={() => setTariffsFor(d)}>Тарифы</button>
+                {d.payPhone && <a className={btn} href={telHref(d.payPhone)}>Позвонить</a>}
+                <button
+                  className={d.blocked ? btn : btnRed}
+                  onClick={() => {
+                    if (!d.blocked && !window.confirm(`Заблокировать водителя ${d.name}? Он не сможет брать заказы.`)) return;
+                    setDriverBlocked(d.uid, !d.blocked).catch((e) => setMsg(e.message));
+                  }}
+                >
+                  {d.blocked ? 'Разблокировать' : 'Заблокировать'}
+                </button>
+              </div>
+            </div>
+          );
+        })}
       </div>
+      {tariffsFor && <TariffsDialog driver={tariffsFor} onClose={() => setTariffsFor(null)} onDone={(t) => { setTariffsFor(null); setMsg(t); }} />}
       {pay && (
         <div className="fixed inset-0 z-[2000] bg-black/40 flex items-center justify-center p-4" onClick={() => setPay(null)}>
           <div className="bg-white rounded-2xl p-5 w-full max-w-sm space-y-3" onClick={(e) => e.stopPropagation()}>
@@ -638,6 +769,38 @@ const DriversTab: React.FC<{ drivers: DriverRow[]; cfg: AppConfig; taxPeriods: T
   );
 };
 
+const TariffsDialog: React.FC<{ driver: DriverRow; onClose: () => void; onDone: (m: string) => void }> = ({ driver, onClose, onDone }) => {
+  const [chosen, setChosen] = useState<string[]>(driver.tariffs);
+  const [err, setErr] = useState<string | null>(null);
+  return (
+    <div className="fixed inset-0 z-[2000] bg-black/40 flex items-center justify-center p-4" onClick={onClose}>
+      <div className="bg-white rounded-2xl p-5 w-full max-w-md space-y-3 max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+        <h3 className="font-black">Тарифы: {driver.name}</h3>
+        <div className="grid grid-cols-2 gap-2">
+          {APP_TARIFFS.map((t) => (
+            <label key={t.id} className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={chosen.includes(t.id)} onChange={(e) => setChosen(e.target.checked ? [...chosen, t.id] : chosen.filter((x) => x !== t.id))} />
+              {t.name}
+            </label>
+          ))}
+        </div>
+        <div className="text-xs text-neutral-500">Детский, инва, леди и «трезвый водитель» включайте только после проверки.</div>
+        {err && <div className="text-sm text-red-700">{err}</div>}
+        <div className="flex gap-2 justify-end">
+          <button className={btn} onClick={onClose}>Отмена</button>
+          <button
+            className={btnDark}
+            disabled={chosen.length === 0}
+            onClick={() => setDriverTariffs(driver.uid, chosen).then(() => onDone(`Тарифы водителя ${driver.name} сохранены`)).catch((e) => setErr(e.message))}
+          >
+            Сохранить
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
 // ------------------------------------------------------------------ prices
 // Same keys and names as OrderOptions in the app.
 const ORDER_OPTIONS: [string, string][] = [
@@ -653,6 +816,8 @@ const PricesTab: React.FC<{ cfg: AppConfig; drivers: DriverRow[]; taxPeriods: Ta
   const num = (v: string) => Number(v.replace(/\D/g, '')) || 0;
   // '' = prices for all cities; otherwise the prices that differ in this city.
   const [scope, setScope] = useState('');
+  const [section, setSection] = useState<'tariffs' | 'money' | 'tax' | 'promo' | 'screen'>('tariffs');
+  const dirty = JSON.stringify(c) !== JSON.stringify(cfg);
   const common = (id: string) => {
     const t = APP_TARIFFS.find((x) => x.id === id)!;
     return c.tariffs[id] || { baseSom: t.base, perKmSom: t.perKm };
@@ -672,82 +837,107 @@ const PricesTab: React.FC<{ cfg: AppConfig; drivers: DriverRow[]; taxPeriods: Ta
     setC({ ...c, cityTariffs: rest });
   };
   return (
-    <div className="space-y-4">
-      <div className={card}>
-        <div className="font-bold mb-3">Цены тарифов (сом)</div>
-        <div className="flex flex-wrap items-center gap-2 mb-3">
-          <select className={`${input} max-w-xs`} value={scope} onChange={(e) => setScope(e.target.value)} aria-label="Город для цен">
-            <option value="">Все города (общие цены)</option>
-            {SETTLEMENT_NAMES.map((n) => (
-              <option key={n} value={n}>{n}{c.cityTariffs[n] ? ' • свои цены' : ''}</option>
-            ))}
-          </select>
-          {scope && c.cityTariffs[scope] && <button className={btn} onClick={resetCity}>Вернуть общие цены</button>}
-        </div>
-        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">
-          {APP_TARIFFS.map((t) => {
-            const p = shown(t.id);
-            return (
-              <div key={t.id} className="flex items-center gap-2">
-                <span className="w-32 text-sm">{t.name}</span>
-                <input className={input} title="Посадка" value={p.baseSom} onChange={(e) => setT(t.id, 'baseSom', num(e.target.value))} />
-                <input className={input} title="За км" value={p.perKmSom} onChange={(e) => setT(t.id, 'perKmSom', num(e.target.value))} />
-              </div>
-            );
-          })}
-        </div>
-        <div className="text-xs text-neutral-500 mt-2">Первое поле — посадка, второе — за километр.</div>
-      </div>
-      <div className={`${card} grid sm:grid-cols-2 gap-3`}>
-        <Field label="Комиссия сервиса, %" value={c.commissionPercent} onChange={(v) => setC({ ...c, commissionPercent: v })} />
-        <Field label="«Пригласи друга»: скидка, %" value={c.referralPercent} onChange={(v) => setC({ ...c, referralPercent: v })} />
-        <Field label="Цель дня: поездок" value={c.goalTrips} onChange={(v) => setC({ ...c, goalTrips: v })} />
-        <Field label="Цель дня: бонус, сом" value={c.goalBonusSom} onChange={(v) => setC({ ...c, goalBonusSom: v })} />
-        <Field label="Макс. долг для выхода на линию, сом (0 — без лимита)" value={c.debtLimitSom} onChange={(v) => setC({ ...c, debtLimitSom: v })} />
-        <label className="block">
-          <div className="text-xs text-neutral-500 mb-1">Номер для оплаты комиссии (MBank)</div>
-          <input className={input} inputMode="tel" placeholder="+996…" value={c.payPhone} onChange={(e) => setC({ ...c, payPhone: e.target.value })} />
-        </label>
-        <label className="block">
-          <div className="text-xs text-neutral-500 mb-1">Имя получателя</div>
-          <input className={input} value={c.payName} onChange={(e) => setC({ ...c, payName: e.target.value })} />
-        </label>
-        <div>
-          <div className="text-xs text-neutral-500 mb-1">Промокод на первую поездку</div>
-          <div className="flex gap-2">
-            <input className={input} placeholder="Код" value={c.promoCode} onChange={(e) => setC({ ...c, promoCode: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 20) })} />
-            <input className={`${input} w-24`} placeholder="%" value={c.promoPercent} onChange={(e) => setC({ ...c, promoPercent: num(e.target.value) })} />
+    <div className="space-y-3">
+      <Chips
+        items={[['tariffs', 'Тарифы'], ['money', 'Комиссия и оплата'], ['tax', 'Налог'], ['promo', 'Скидки'], ['screen', 'Экран заказа']]}
+        value={section}
+        onChange={setSection}
+      />
+      {section === 'tariffs' && (
+        <div className={card}>
+          <div className="flex flex-wrap items-center gap-2 mb-3">
+            <span className="text-sm">Город:</span>
+            <select className="px-3 py-2 rounded-xl border border-neutral-300 text-sm bg-white" value={scope} onChange={(e) => setScope(e.target.value)} aria-label="Город для цен">
+              <option value="">Все города (общие цены)</option>
+              {SETTLEMENT_NAMES.map((n) => (
+                <option key={n} value={n}>{n}{c.cityTariffs[n] ? ' • свои цены' : ''}</option>
+              ))}
+            </select>
+            {scope && c.cityTariffs[scope] && <button className={btn} onClick={resetCity}>Вернуть общие цены</button>}
           </div>
-          <label className="text-sm flex items-center gap-2 mt-2">
-            <input type="checkbox" checked={c.promoActive} onChange={(e) => setC({ ...c, promoActive: e.target.checked })} /> Промокод включён
+          <div className="grid grid-cols-[1.4fr_1fr_1fr_1fr] gap-2 items-center text-sm">
+            <span className="text-xs text-neutral-500">Тариф</span>
+            <span className="text-xs text-neutral-500">Посадка, сом</span>
+            <span className="text-xs text-neutral-500">1 км, сом</span>
+            <span className="text-xs text-neutral-500">Поездка 5 км</span>
+            {APP_TARIFFS.map((t) => {
+              const p = shown(t.id);
+              return (
+                <React.Fragment key={t.id}>
+                  <span>{t.name}</span>
+                  <input className={input} inputMode="numeric" aria-label={`${t.name}: посадка`} value={p.baseSom} onChange={(e) => setT(t.id, 'baseSom', num(e.target.value))} />
+                  <input className={input} inputMode="numeric" aria-label={`${t.name}: за километр`} value={p.perKmSom} onChange={(e) => setT(t.id, 'perKmSom', num(e.target.value))} />
+                  <b>{som(p.baseSom + p.perKmSom * 5)}</b>
+                </React.Fragment>
+              );
+            })}
+          </div>
+        </div>
+      )}
+      {section === 'money' && (
+        <div className={`${card} grid sm:grid-cols-2 gap-3`}>
+          <Field label="Комиссия сервиса, %" value={c.commissionPercent} onChange={(v) => setC({ ...c, commissionPercent: v })} />
+          <Field label="Макс. долг для выхода на линию, сом (0 — без лимита)" value={c.debtLimitSom} onChange={(v) => setC({ ...c, debtLimitSom: v })} />
+          <label className="block">
+            <div className="text-xs text-neutral-500 mb-1">Номер для оплаты комиссии (MBank)</div>
+            <input className={input} inputMode="tel" placeholder="+996…" value={c.payPhone} onChange={(e) => setC({ ...c, payPhone: e.target.value })} />
           </label>
+          <label className="block">
+            <div className="text-xs text-neutral-500 mb-1">Имя получателя</div>
+            <input className={input} value={c.payName} onChange={(e) => setC({ ...c, payName: e.target.value })} />
+          </label>
+          <Field label="Цель дня: поездок (0 — выключено)" value={c.goalTrips} onChange={(v) => setC({ ...c, goalTrips: v })} />
+          <Field label="Цель дня: бонус водителю, сом" value={c.goalBonusSom} onChange={(v) => setC({ ...c, goalBonusSom: v })} />
         </div>
-      </div>
-      <TaxCard periods={taxPeriods} commissionPercent={c.commissionPercent} drivers={drivers} />
-      <div className={card}>
-        <div className="font-bold mb-2">Страница заказа в приложении: что видят пассажиры</div>
-        <div className="grid sm:grid-cols-2 gap-2">
-          {ORDER_OPTIONS.map(([key, title]) => (
-            <label key={key} className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={!c.hiddenOptions.includes(key)}
-                onChange={(e) => setC({ ...c, hiddenOptions: e.target.checked ? c.hiddenOptions.filter((k) => k !== key) : [...c.hiddenOptions, key] })}
-              />
-              {title}
+      )}
+      {section === 'tax' && <TaxCard periods={taxPeriods} commissionPercent={c.commissionPercent} drivers={drivers} />}
+      {section === 'promo' && (
+        <div className={`${card} grid sm:grid-cols-2 gap-3`}>
+          <Field label="«Пригласи друга»: скидка, %" value={c.referralPercent} onChange={(v) => setC({ ...c, referralPercent: v })} />
+          <div>
+            <div className="text-xs text-neutral-500 mb-1">Промокод на первую поездку и скидка, %</div>
+            <div className="flex gap-2">
+              <input className={input} placeholder="Код" value={c.promoCode} onChange={(e) => setC({ ...c, promoCode: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 20) })} />
+              <input className="w-24 px-3 py-2 rounded-xl border border-neutral-300 text-sm bg-white" placeholder="%" value={c.promoPercent} onChange={(e) => setC({ ...c, promoPercent: num(e.target.value) })} />
+            </div>
+            <label className="text-sm flex items-center gap-2 mt-2">
+              <input type="checkbox" checked={c.promoActive} onChange={(e) => setC({ ...c, promoActive: e.target.checked })} /> Промокод включён
             </label>
-          ))}
+          </div>
         </div>
-      </div>
+      )}
+      {section === 'screen' && (
+        <div className={card}>
+          <div className="font-bold mb-2">Что видят пассажиры на странице заказа</div>
+          <div className="grid sm:grid-cols-2 gap-2">
+            {ORDER_OPTIONS.map(([key, title]) => (
+              <label key={key} className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={!c.hiddenOptions.includes(key)}
+                  onChange={(e) => setC({ ...c, hiddenOptions: e.target.checked ? c.hiddenOptions.filter((k) => k !== key) : [...c.hiddenOptions, key] })}
+                />
+                {title}
+              </label>
+            ))}
+          </div>
+        </div>
+      )}
       {msg && <div className="p-3 rounded-xl bg-emerald-50 text-emerald-800 text-sm">{msg}</div>}
-      <button
-        className={`${btnDark} w-full py-3`}
-        onClick={async () => {
-          try { await saveConfig(c); setMsg('Сохранено. Новые цены сразу видят все пассажиры и водители.'); } catch (e: any) { setMsg(`Не удалось сохранить: ${e.message}`); }
-        }}
-      >
-        Сохранить для всех
-      </button>
+      {(section !== 'tax' || dirty) && (
+        <div className="sticky bottom-0 flex items-center justify-between gap-3 flex-wrap bg-white border border-neutral-200 rounded-2xl p-3">
+          <span className={`text-sm ${dirty ? 'text-amber-700 font-semibold' : 'text-neutral-500'}`}>{dirty ? 'Есть несохранённые изменения' : 'Изменений нет'}</span>
+          <button
+            className={btnDark}
+            disabled={!dirty}
+            onClick={async () => {
+              try { await saveConfig(c); setMsg('Сохранено. Новые цены сразу видят все пассажиры и водители.'); } catch (e: any) { setMsg(`Не удалось сохранить: ${e.message}`); }
+            }}
+          >
+            Сохранить для всех
+          </button>
+        </div>
+      )}
     </div>
   );
 };
@@ -851,23 +1041,41 @@ const Field: React.FC<{ label: string; value: number; onChange: (v: number) => v
 );
 
 // ------------------------------------------------------------------ support
-const SupportTab: React.FC<{ tickets: SupportTicket[] }> = ({ tickets }) => {
-  if (tickets.length === 0) return <div className={`${card} text-sm text-neutral-500`}>Обращений пока нет.</div>;
+const TicketRide: React.FC<{ rideId: string }> = ({ rideId }) => {
+  const [info, setInfo] = useState<{ route: string; driver: string; phone: string } | null>(null);
+  useEffect(() => { fetchTicketRide(rideId).then(setInfo).catch(() => {}); }, [rideId]);
+  if (!info) return null;
   return (
-    <div className="space-y-2">
-      {tickets.map((t) => (
-        <div key={t.id} className={`${card} ${t.status === 'open' ? 'border-amber-300 bg-amber-50' : ''}`}>
-          <div className="flex justify-between text-sm">
-            <span className="font-bold">{t.name || 'Без имени'} {t.phone && <a className="underline ml-1" href={`tel:${t.phone}`}>{t.phone}</a>}</span>
-            <span className="text-neutral-500">{fmt(t.createdAt)}</span>
+    <>
+      {info.phone && <a className={btn} href={telHref(info.phone)}>Позвонить водителю</a>}
+      <div className="w-full order-first text-xs text-neutral-500">Поездка: {info.route}{info.driver ? ` • водитель ${info.driver}` : ''}</div>
+    </>
+  );
+};
+
+const SupportTab: React.FC<{ tickets: SupportTicket[] }> = ({ tickets }) => {
+  const [filter, setFilter] = useState<'open' | 'resolved'>('open');
+  const [err, setErr] = useState<string | null>(null);
+  const open = tickets.filter((t) => t.status === 'open');
+  const shown = filter === 'open' ? open : tickets.filter((t) => t.status !== 'open');
+  return (
+    <div className="space-y-3">
+      <Chips items={[['open', `Ждут ответа (${open.length})`], ['resolved', `Решённые (${tickets.length - open.length})`]]} value={filter} onChange={setFilter} />
+      {err && <div className="p-3 rounded-xl bg-amber-50 text-amber-800 text-sm">{err}</div>}
+      {shown.length === 0 && <div className={`${card} text-sm text-neutral-500`}>{filter === 'open' ? 'Все обращения решены.' : 'Здесь пока пусто.'}</div>}
+      {shown.map((t) => (
+        <div key={t.id} className={card}>
+          <div className="flex justify-between gap-2">
+            <span className="font-bold">{t.name || 'Без имени'}</span>
+            <span className="text-xs text-neutral-500">{ago(t.createdAt)}</span>
           </div>
-          <div className="text-sm mt-1 whitespace-pre-wrap">{t.text}</div>
-          {t.rideId && <div className="text-xs text-neutral-500 mt-1">Поездка: {t.rideId}</div>}
-          {t.status === 'open' ? (
-            <button className={`${btn} mt-2`} onClick={() => resolveTicket(t.id)}>Решено</button>
-          ) : (
-            <div className="text-xs text-emerald-700 mt-2">Решено</div>
-          )}
+          <div className="text-sm my-2 whitespace-pre-wrap">{t.text}</div>
+          <div className="flex flex-wrap items-center gap-2">
+            {t.phone && <a className={btnDark} href={telHref(t.phone)}>Позвонить</a>}
+            {t.phone && <a className={btn} href={waHref(t.phone)} target="_blank" rel="noreferrer">WhatsApp</a>}
+            {t.rideId && <TicketRide rideId={t.rideId} />}
+            {t.status === 'open' && <button className={btn} onClick={() => resolveTicket(t.id).catch((e) => setErr(e.message))}>✓ Решено</button>}
+          </div>
         </div>
       ))}
     </div>
