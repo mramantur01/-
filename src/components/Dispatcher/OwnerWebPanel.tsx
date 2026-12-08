@@ -2,7 +2,7 @@ import { tooltipText } from '../../utils/tooltipText';
 import { watchDriverLocations, STALE_AFTER_MS, type DriverLocation } from '../../services/ownerService';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { SETTLEMENT_NAMES } from '../../data/settlements';
-import { demoOn, setDemo } from '../../services/demo';
+import { demoOn, isDemoId, setDemo } from '../../services/demo';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { User } from 'firebase/auth';
@@ -29,7 +29,7 @@ import {
   deleteNews,
   fetchSosPeople,
   resolveSos,
-  addDriverPayment, fetchTopups, type Topup,
+  addDriverPayment, fetchAccountNumbers, fetchTopups, type Topup,
   approveApplication,
   assignDriver,
   cancelOwnRide,
@@ -1221,6 +1221,9 @@ const DriversTab: React.FC<{ drivers: DriverRow[]; cfg: AppConfig; taxPeriods: T
   const [filter, setFilter] = useState<'all' | 'debt' | 'blocked' | 'license'>('all');
   const [tariffsFor, setTariffsFor] = useState<DriverRow | null>(null);
   const [history, setHistory] = useState<{ driver: DriverRow; list: Topup[] | null } | null>(null);
+  const [numbers, setNumbers] = useState<Record<string, string>>({});
+  useEffect(() => { fetchAccountNumbers().then(setNumbers).catch(() => {}); }, [drivers.length]);
+  const numberOf = (uid: string) => numbers[uid] || (isDemoId(uid) ? String(100100 + Number(uid.replace('demo-d', ''))) : '');
   const openHistory = (d: DriverRow) => {
     setHistory({ driver: d, list: null });
     fetchTopups(d.uid)
@@ -1235,12 +1238,12 @@ const DriversTab: React.FC<{ drivers: DriverRow[]; cfg: AppConfig; taxPeriods: T
   const licenseSoon = drivers.filter((d) => (daysLeft(d.taxiLicenseUntil) ?? 99) <= 14);
   const q = search.trim().toLowerCase();
   const shown = (filter === 'debt' ? debtors : filter === 'blocked' ? blocked : filter === 'license' ? licenseSoon : drivers)
-    .filter((d) => !q || `${d.name} ${d.payPhone} ${d.car} ${d.plate}`.toLowerCase().includes(q))
+    .filter((d) => !q || `${d.name} ${d.payPhone} ${d.car} ${d.plate} ${numberOf(d.uid)}`.toLowerCase().includes(q))
     .sort((a, b) => (bal[b.uid]?.debtSom || 0) - (bal[a.uid]?.debtSom || 0));
   if (drivers.length === 0) return <div className={`${card} text-sm text-neutral-500`}>Водителей пока нет.</div>;
   return (
     <div className="space-y-3">
-      <input className={input} placeholder="🔍 Имя, телефон или номер машины" value={search} onChange={(e) => setSearch(e.target.value)} />
+      <input className={input} placeholder="🔍 Имя, телефон, номер машины или счёта" value={search} onChange={(e) => setSearch(e.target.value)} />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Chips
           items={[['all', `Все (${drivers.length})`], ['debt', `${cfg.prepaid ? 'Пустой счёт' : 'Должники'} (${debtors.length})`], ['blocked', `Заблокированы (${blocked.length})`], ['license', `Лицензия кончается (${licenseSoon.length})`]]}
@@ -1267,6 +1270,7 @@ const DriversTab: React.FC<{ drivers: DriverRow[]; cfg: AppConfig; taxPeriods: T
                     {d.blocked ? '● заблокирован' : car ? (car.busy ? '● на заказе' : '● на линии') : '● не в сети'}
                   </div>
                   <div className="text-xs text-neutral-500">{d.car} • {d.plate}</div>
+                  {numberOf(d.uid) && <div className="text-xs">Счёт № <b>{numberOf(d.uid)}</b></div>}
                   <button
                     className={`block text-xs underline ${(daysLeft(d.taxiLicenseUntil) ?? 99) <= 14 ? 'text-red-700 font-semibold' : 'text-neutral-500'}`}
                     onClick={() => {

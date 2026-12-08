@@ -575,6 +575,12 @@ export async function addDriverPayment(uid: string, amountSom: number): Promise<
   await batch.commit();
 }
 
+/** Driver id -> the six-digit account number the driver names when sending money. */
+export async function fetchAccountNumbers(): Promise<Record<string, string>> {
+  const snap = await getDocs(collection(db, 'driver_account_ids'));
+  return Object.fromEntries(snap.docs.map((d) => [d.id, String(d.data().number || '')]));
+}
+
 export interface Topup { amountSom: number; createdAt: number }
 
 export async function fetchTopups(uid: string): Promise<Topup[]> {
