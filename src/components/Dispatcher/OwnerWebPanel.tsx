@@ -21,6 +21,7 @@ import {
   SupportTicket,
   addDriverPayment,
   approveApplication,
+  assignDriver,
   cancelOwnRide,
   createPhoneOrder,
   fetchDriverBalance,
@@ -265,6 +266,7 @@ const LiveTab: React.FC<{
   const [city, setCity] = useState('');
   const [stage, setStage] = useState<Stage>('all');
   const [find, setFind] = useState('');
+  const [assigning, setAssigning] = useState<string | null>(null);
   const [recent, setRecent] = useState<AppRide[]>([]);
   const allCars = useCars();
   const now = Date.now();
@@ -304,6 +306,25 @@ const LiveTab: React.FC<{
   const nearest = free
     .map((c) => ({ car: c, km: target ? kmBetween(target.pickupLat, target.pickupLng, c.lat, c.lng) : null }))
     .sort((a, b) => (a.km ?? 0) - (b.km ?? 0));
+
+  // A real order is offered real cars only; sample orders show the sample ones.
+  const candidates = (r: AppRide) =>
+    free
+      .filter((c) => r.id.startsWith('demo-') || !c.id.startsWith('demo-'))
+      .map((c) => ({ car: c, km: kmBetween(r.pickupLat, r.pickupLng, c.lat, c.lng) }))
+      .sort((a, b) => a.km - b.km)
+      .slice(0, 5);
+
+  const assign = async (r: AppRide, driverId: string, name: string) => {
+    if (!window.confirm(`Отдать заказ «${r.pickupAddress}» водителю ${name}?`)) return;
+    try {
+      await assignDriver(r.id, driverId, dispatcherUid);
+      setMsg(`Заказ отдан водителю ${name}`);
+      setAssigning(null);
+    } catch (e: any) {
+      setMsg(e.code === 'permission-denied' ? 'Не получилось: заказ уже занят или правила базы ещё не обновлены.' : e.message);
+    }
+  };
 
   const attention: [string, () => void][] = [
     ...(lateOrders.length ? ([[`Ждут больше 5 минут: ${lateOrders.length}`, () => setStage('search')]] as [string, () => void][]) : []),
@@ -389,7 +410,10 @@ const LiveTab: React.FC<{
                     {[1, 2, 3].map((i) => <span key={i} className={`h-1 flex-1 rounded ${i <= step + (step === 2 ? 1 : 0) ? 'bg-teal-500' : 'bg-neutral-200'}`} />)}
                   </div>
                   <div className="flex flex-wrap items-center gap-2 mt-2">
-                    {r.passengerPhone && <a className={btnDark} href={telHref(r.passengerPhone)}>Позвонить</a>}
+                    {r.status === 'SEARCHING' && !r.scheduledAt && (
+                      <button className={btnDark} onClick={() => setAssigning(assigning === r.id ? null : r.id)}>Назначить водителя</button>
+                    )}
+                    {r.passengerPhone && <a className={btn} href={telHref(r.passengerPhone)}>Позвонить</a>}
                     {r.passengerPhone && <a className={btn} href={waHref(r.passengerPhone)} target="_blank" rel="noreferrer">WhatsApp</a>}
                     {r.status === 'SEARCHING' && <span className="text-xs text-neutral-600">Свободных рядом (3 км): <b>{near}</b></span>}
                     {r.passengerId === dispatcherUid && ['SEARCHING', 'BOOKED', 'ASSIGNED', 'ARRIVED'].includes(r.status) && (
@@ -403,6 +427,17 @@ const LiveTab: React.FC<{
                       </button>
                     )}
                   </div>
+                  {assigning === r.id && r.status === 'SEARCHING' && (
+                    <div className="mt-2 border-t border-neutral-200 pt-1">
+                      {candidates(r).map(({ car, km }) => (
+                        <div key={car.id} className="flex items-center justify-between gap-2 py-1.5 text-sm">
+                          <span>{car.name} <span className="text-neutral-500">{car.car} {car.plate} • {km.toFixed(1)} км</span></span>
+                          <button className={`${btn} !py-1`} onClick={() => assign(r, car.id, car.name)}>Назначить</button>
+                        </div>
+                      ))}
+                      {candidates(r).length === 0 && <div className="text-sm text-neutral-500 py-1">Свободных водителей на линии нет.</div>}
+                    </div>
+                  )}
                 </div>
               );
             })}

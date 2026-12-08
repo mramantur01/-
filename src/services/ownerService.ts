@@ -697,6 +697,23 @@ export async function createPhoneOrder(p: {
   return ref.id;
 }
 
+/** The dispatcher gives an open order to a driver; the driver's app picks it up by itself. */
+export async function assignDriver(rideId: string, driverId: string, dispatcherUid: string): Promise<void> {
+  refuseDemo(rideId);
+  refuseDemo(driverId);
+  const r = (await getDoc(doc(db, 'roles', driverId))).data() || {};
+  await updateDoc(doc(db, 'rides', rideId), {
+    status: 'ASSIGNED',
+    driverId,
+    driverName: String(r.name || 'Водитель').slice(0, 80),
+    driverCar: String(r.car || '').slice(0, 80),
+    driverPlate: String(r.plate || '').slice(0, 20),
+    driverPayPhone: String(r.payPhone || '').slice(0, 20),
+    assignedBy: dispatcherUid,
+    updatedAt: serverTimestamp()
+  });
+}
+
 /** Only the passenger (or the dispatcher who placed a phone order) can cancel by the rules. */
 export async function cancelOwnRide(rideId: string, reason: string): Promise<void> {
   refuseDemo(rideId);
