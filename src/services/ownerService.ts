@@ -270,26 +270,105 @@ export interface DriverBalance {
   cardPayoutSom: number;
   bonusSom: number;
   paidSom: number;
+  taxSom: number;
   debtSom: number;
   cancelled: number;
 }
 
 const driverNet = (price: number, pct: number) => price - Math.min(price, Math.max(0, Math.round(price * (Math.min(35, Math.max(1, pct)) / 100))));
 
+// ---------- state tax (config/tax) ----------
+/** A time span in which the tax is withheld; past spans keep their own rates. to = 0: still running. */
+export interface TaxPeriod {
+  from: number;
+  to: number;
+  income: number;
+  social: number;
+}
+
+const covers = (p: TaxPeriod, millis: number) => millis >= p.from && (p.to === 0 || millis < p.to);
+/** Rounded separately, the same as in the app (TaxPeriod.taxOn). */
+const taxParts = (p: TaxPeriod, base: number) => ({ income: Math.round((base * p.income) / 100), social: Math.round((base * p.social) / 100) });
+const seatsGross = (t: any) => Math.max(0, (Number(t.seatsTotal) || 0) - (Number(t.seatsLeft) || 0)) * (Number(t.pricePerSeat) || 0);
+
+export function watchTax(onData: (p: TaxPeriod[]) => void) {
+  return onSnapshot(
+    doc(db, 'config', 'tax'),
+    (s) => onData(Array.isArray(s.data()?.periods) ? (s.data()!.periods as TaxPeriod[]) : []),
+    () => onData([])
+  );
+}
+
+/** Switching off or changing a rate closes the running period, so old orders are never recounted. */
+export async function saveTax(periods: TaxPeriod[], enabled: boolean, income: number, social: number): Promise<void> {
+  const now = Date.now();
+  const next = periods.map((p) => (p.to === 0 && (!enabled || p.income !== income || p.social !== social) ? { ...p, to: now } : p));
+  if (enabled && !next.some((p) => p.to === 0)) next.push({ from: now, to: 0, income, social });
+  await setDoc(doc(db, 'config', 'tax'), { periods: next.slice(-40), updatedAt: serverTimestamp() });
+}
+
+export interface TaxReportRow {
+  driverId: string;
+  baseSom: number;
+  incomeSom: number;
+  socialSom: number;
+}
+
+/** Per driver: taxed orders and intercity seats between the two moments. */
+export async function fetchTaxReport(start: number, end: number, periods: TaxPeriod[]): Promise<TaxReportRow[]> {
+  const range = (field: string) => [where(field, '>=', Timestamp.fromMillis(start)), where(field, '<', Timestamp.fromMillis(end))];
+  const [rides, trips] = await Promise.all([
+    getDocs(query(collection(db, 'rides'), ...range('createdAt'), limit(10000))),
+    getDocs(query(collection(db, 'intercity_trips'), ...range('departureAt'), limit(5000)))
+  ]);
+  const bases = new Map<string, number[]>();
+  const add = (driverId: string, millis: number, sum: number) => {
+    const i = periods.findIndex((p) => covers(p, millis));
+    if (!driverId || i < 0 || sum <= 0) return;
+    const list = bases.get(driverId) || periods.map(() => 0);
+    list[i] += sum;
+    bases.set(driverId, list);
+  };
+  rides.docs.forEach((d) => {
+    const r = d.data();
+    if (r.status === 'COMPLETED') add(r.driverId, r.createdAt?.toMillis?.() || 0, Number(r.priceSom) || 0);
+  });
+  trips.docs.forEach((d) => {
+    const t = d.data();
+    const at = t.departureAt?.toMillis?.() || 0;
+    if (t.status !== 'cancelled' && at <= Date.now()) add(t.driverId, at, seatsGross(t));
+  });
+  return [...bases.entries()].map(([driverId, list]) =>
+    list.reduce(
+      (row, base, i) => {
+        const part = taxParts(periods[i], base);
+        return { driverId, baseSom: row.baseSom + base, incomeSom: row.incomeSom + part.income, socialSom: row.socialSom + part.social };
+      },
+      { driverId, baseSom: 0, incomeSom: 0, socialSom: 0 }
+    )
+  );
+}
+
 /** Same formula as the app (DriverBalance.compute). */
-export async function fetchDriverBalance(uid: string, cfg: AppConfig): Promise<DriverBalance> {
+export async function fetchDriverBalance(uid: string, cfg: AppConfig, taxPeriods: TaxPeriod[] = []): Promise<DriverBalance> {
   const rides = await getDocs(query(collection(db, 'rides'), where('driverId', '==', uid), limit(2000)));
   let commission = 0;
   let cardPayout = 0;
   let cancelled = 0;
   const perDay: Record<string, number> = {};
   let trips = 0;
+  const taxBase = taxPeriods.map(() => 0);
+  const addTaxBase = (millis: number, sum: number) => {
+    const i = taxPeriods.findIndex((p) => covers(p, millis));
+    if (i >= 0) taxBase[i] += sum;
+  };
   rides.docs.forEach((d) => {
     const r = d.data();
     if (r.status === 'CANCELLED') cancelled++;
     if (r.status !== 'COMPLETED') return;
     trips++;
     const price = Number(r.priceSom) || 0;
+    addTaxBase(r.createdAt?.toMillis?.() || 0, price);
     const net = driverNet(price, cfg.commissionPercent);
     if (r.paymentMethod === 'CARD') cardPayout += net;
     else commission += price - net;
@@ -306,11 +385,16 @@ export async function fetchDriverBalance(uid: string, cfg: AppConfig): Promise<D
     if (t.status === 'cancelled' || !t.departureAt?.toMillis || t.departureAt.toMillis() > Date.now()) return;
     const gross = Math.max(0, (Number(t.seatsTotal) || 0) - (Number(t.seatsLeft) || 0)) * (Number(t.pricePerSeat) || 0);
     intercityCommission += gross - driverNet(gross, cfg.commissionPercent);
+    addTaxBase(t.departureAt.toMillis(), gross);
   });
   const paidSnap = await getDoc(doc(db, 'driver_balances', uid));
   const paid = Number(paidSnap.data()?.paidSom) || 0;
   const bonus = bonusDays * cfg.goalBonusSom;
-  return { trips, commissionSom: commission, intercityCommissionSom: intercityCommission, cardPayoutSom: cardPayout, bonusSom: bonus, paidSom: paid, debtSom: commission + intercityCommission - cardPayout - bonus - paid, cancelled };
+  const tax = taxPeriods.reduce((sum, p, i) => {
+    const part = taxParts(p, taxBase[i]);
+    return sum + part.income + part.social;
+  }, 0);
+  return { trips, commissionSom: commission, intercityCommissionSom: intercityCommission, cardPayoutSom: cardPayout, bonusSom: bonus, paidSom: paid, taxSom: tax, debtSom: commission + intercityCommission + tax - cardPayout - bonus - paid, cancelled };
 }
 
 export async function addDriverPayment(uid: string, amountSom: number): Promise<void> {
@@ -333,7 +417,14 @@ export interface AppConfig {
   goalTrips: number;
   goalBonusSom: number;
   debtLimitSom: number;
+  /** Where drivers send the commission. */
+  payPhone: string;
+  payName: string;
+  /** Night, holiday and late-cancel settings made in the app: kept as they are on save. */
+  extra: Record<string, number>;
 }
+
+const EXTRA_KEYS = ['nightPercent', 'nightFromHour', 'nightToHour', 'holidayPercent', 'lateCancelSom'];
 
 export const DEFAULT_CONFIG: AppConfig = {
   commissionPercent: 14,
@@ -347,7 +438,10 @@ export const DEFAULT_CONFIG: AppConfig = {
   referralPercent: 20,
   goalTrips: 0,
   goalBonusSom: 0,
-  debtLimitSom: 0
+  debtLimitSom: 0,
+  payPhone: '',
+  payName: '',
+  extra: {}
 };
 
 /** App tariffs with their default prices (same as the app). */
@@ -379,7 +473,10 @@ export function watchConfig(onData: (c: AppConfig) => void) {
         referralPercent: typeof d.referralPercent === 'number' ? d.referralPercent : 20,
         goalTrips: Number(d.goalTrips) || 0,
         goalBonusSom: Number(d.goalBonusSom) || 0,
-        debtLimitSom: Number(d.debtLimitSom) || 0
+        debtLimitSom: Number(d.debtLimitSom) || 0,
+        payPhone: d.payPhone || '',
+        payName: d.payName || '',
+        extra: Object.fromEntries(EXTRA_KEYS.filter((k) => typeof d[k] === 'number').map((k) => [k, d[k]]))
       });
     },
     () => onData(DEFAULT_CONFIG)
@@ -408,6 +505,9 @@ export async function saveConfig(c: AppConfig): Promise<void> {
     goalTrips: clamp(c.goalTrips, 0, 100),
     goalBonusSom: clamp(c.goalBonusSom, 0, 100000),
     debtLimitSom: clamp(c.debtLimitSom, 0, 1000000),
+    ...c.extra,
+    ...(c.payPhone.trim() ? { payPhone: c.payPhone.trim().slice(0, 20) } : {}),
+    ...(c.payName.trim() ? { payName: c.payName.trim().slice(0, 60) } : {}),
     updatedAt: serverTimestamp()
   });
 }

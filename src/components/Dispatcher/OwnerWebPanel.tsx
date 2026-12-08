@@ -25,6 +25,11 @@ import {
   fetchDriverBalance,
   fetchMyRole,
   fetchPhotos,
+  fetchTaxReport,
+  saveTax,
+  watchTax,
+  TaxPeriod,
+  TaxReportRow,
   rejectApplication,
   resolveTicket,
   saveConfig,
@@ -75,6 +80,7 @@ export const OwnerWebPanel: React.FC<Props> = ({ authUser, onGoogleLogin, onExit
   const [drivers, setDrivers] = useState<DriverRow[]>([]);
   const [tickets, setTickets] = useState<SupportTicket[]>([]);
   const [cfg, setCfg] = useState<AppConfig>(DEFAULT_CONFIG);
+  const [taxPeriods, setTaxPeriods] = useState<TaxPeriod[]>([]);
 
   useEffect(() => {
     if (!authUser) { setRole(null); return; }
@@ -103,7 +109,7 @@ export const OwnerWebPanel: React.FC<Props> = ({ authUser, onGoogleLogin, onExit
 
   useEffect(() => {
     if (!isAdmin) return;
-    const us = [watchApplications(setApps, onErr), watchDrivers(setDrivers, onErr), watchTickets(setTickets, onErr), watchConfig(setCfg)];
+    const us = [watchApplications(setApps, onErr), watchDrivers(setDrivers, onErr), watchTickets(setTickets, onErr), watchConfig(setCfg), watchTax(setTaxPeriods)];
     return () => us.forEach((u) => u());
   }, [isAdmin]);
 
@@ -173,8 +179,8 @@ export const OwnerWebPanel: React.FC<Props> = ({ authUser, onGoogleLogin, onExit
       {tab === 'live' && <LiveTab rides={active} dispatcherUid={authUser.uid} cfg={cfg} />}
       {tab === 'stats' && <StatsTab rides={recent} days={days} setDays={setDays} cfg={cfg} />}
       {tab === 'apps' && isAdmin && <AppsTab apps={apps} />}
-      {tab === 'drivers' && isAdmin && <DriversTab drivers={drivers} cfg={cfg} />}
-      {tab === 'prices' && isAdmin && <PricesTab cfg={cfg} />}
+      {tab === 'drivers' && isAdmin && <DriversTab drivers={drivers} cfg={cfg} taxPeriods={taxPeriods} />}
+      {tab === 'prices' && isAdmin && <PricesTab cfg={cfg} drivers={drivers} taxPeriods={taxPeriods} />}
       {tab === 'support' && isAdmin && <SupportTab tickets={tickets} />}
     </div>
   );
@@ -553,15 +559,15 @@ const ApplicationDialog: React.FC<{ app: DriverApplication; onClose: () => void 
 };
 
 // ------------------------------------------------------------------ drivers + debts
-const DriversTab: React.FC<{ drivers: DriverRow[]; cfg: AppConfig }> = ({ drivers, cfg }) => {
+const DriversTab: React.FC<{ drivers: DriverRow[]; cfg: AppConfig; taxPeriods: TaxPeriod[] }> = ({ drivers, cfg, taxPeriods }) => {
   const [bal, setBal] = useState<Record<string, DriverBalance>>({});
   const [pay, setPay] = useState<DriverRow | null>(null);
   const [amount, setAmount] = useState('');
   const [msg, setMsg] = useState<string | null>(null);
   const load = () => {
-    drivers.forEach((d) => fetchDriverBalance(d.uid, cfg).then((b) => setBal((p) => ({ ...p, [d.uid]: b }))).catch(() => {}));
+    drivers.forEach((d) => fetchDriverBalance(d.uid, cfg, taxPeriods).then((b) => setBal((p) => ({ ...p, [d.uid]: b }))).catch(() => {}));
   };
-  useEffect(load, [drivers.length, cfg.commissionPercent, cfg.goalTrips, cfg.goalBonusSom]);
+  useEffect(load, [drivers.length, cfg.commissionPercent, cfg.goalTrips, cfg.goalBonusSom, taxPeriods]);
   const totalDebt = Object.values(bal).reduce((s, b) => s + Math.max(0, b.debtSom), 0);
   if (drivers.length === 0) return <div className={`${card} text-sm text-neutral-500`}>Водителей пока нет.</div>;
   return (
@@ -640,7 +646,7 @@ const ORDER_OPTIONS: [string, string][] = [
   ['stop', 'Остановка по пути'], ['breakdown', 'Детализация цены и промокод']
 ];
 
-const PricesTab: React.FC<{ cfg: AppConfig }> = ({ cfg }) => {
+const PricesTab: React.FC<{ cfg: AppConfig; drivers: DriverRow[]; taxPeriods: TaxPeriod[] }> = ({ cfg, drivers, taxPeriods }) => {
   const [c, setC] = useState<AppConfig>(cfg);
   const [msg, setMsg] = useState<string | null>(null);
   useEffect(() => setC(cfg), [cfg]);
@@ -698,6 +704,14 @@ const PricesTab: React.FC<{ cfg: AppConfig }> = ({ cfg }) => {
         <Field label="Цель дня: поездок" value={c.goalTrips} onChange={(v) => setC({ ...c, goalTrips: v })} />
         <Field label="Цель дня: бонус, сом" value={c.goalBonusSom} onChange={(v) => setC({ ...c, goalBonusSom: v })} />
         <Field label="Макс. долг для выхода на линию, сом (0 — без лимита)" value={c.debtLimitSom} onChange={(v) => setC({ ...c, debtLimitSom: v })} />
+        <label className="block">
+          <div className="text-xs text-neutral-500 mb-1">Номер для оплаты комиссии (MBank)</div>
+          <input className={input} inputMode="tel" placeholder="+996…" value={c.payPhone} onChange={(e) => setC({ ...c, payPhone: e.target.value })} />
+        </label>
+        <label className="block">
+          <div className="text-xs text-neutral-500 mb-1">Имя получателя</div>
+          <input className={input} value={c.payName} onChange={(e) => setC({ ...c, payName: e.target.value })} />
+        </label>
         <div>
           <div className="text-xs text-neutral-500 mb-1">Промокод на первую поездку</div>
           <div className="flex gap-2">
@@ -709,6 +723,7 @@ const PricesTab: React.FC<{ cfg: AppConfig }> = ({ cfg }) => {
           </label>
         </div>
       </div>
+      <TaxCard periods={taxPeriods} commissionPercent={c.commissionPercent} drivers={drivers} />
       <div className={card}>
         <div className="font-bold mb-2">Страница заказа в приложении: что видят пассажиры</div>
         <div className="grid sm:grid-cols-2 gap-2">
@@ -733,6 +748,97 @@ const PricesTab: React.FC<{ cfg: AppConfig }> = ({ cfg }) => {
       >
         Сохранить для всех
       </button>
+    </div>
+  );
+};
+
+// ------------------------------------------------------------------ state tax
+const TaxCard: React.FC<{ periods: TaxPeriod[]; commissionPercent: number; drivers: DriverRow[] }> = ({ periods, commissionPercent, drivers }) => {
+  const open = periods.find((p) => p.to === 0);
+  const [enabled, setEnabled] = useState(false);
+  const [income, setIncome] = useState(1);
+  const [social, setSocial] = useState(1);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [month, setMonth] = useState(() => `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`);
+  const [rows, setRows] = useState<TaxReportRow[] | null>(null);
+  useEffect(() => {
+    const last = open || periods[periods.length - 1];
+    setEnabled(Boolean(open));
+    if (last) { setIncome(last.income); setSocial(last.social); }
+  }, [periods]);
+  useEffect(() => {
+    const [y, m] = month.split('-').map(Number);
+    if (!y || !m) return;
+    let alive = true;
+    setRows(null);
+    fetchTaxReport(new Date(y, m - 1, 1).getTime(), new Date(y, m, 1).getTime(), periods)
+      .then((r) => alive && setRows(r))
+      .catch((e) => { if (alive) { setRows([]); setMsg(`Отчёт не загрузился: ${e.message}`); } });
+    return () => { alive = false; };
+  }, [month, periods]);
+
+  const total = (rows || []).reduce(
+    (s, r) => ({ base: s.base + r.baseSom, income: s.income + r.incomeSom, social: s.social + r.socialSom }),
+    { base: 0, income: 0, social: 0 }
+  );
+  const exampleCommission = Math.round(200 * commissionPercent / 100);
+  const exampleTax = Math.round(200 * income / 100) + Math.round(200 * social / 100);
+
+  const save = async () => {
+    try {
+      await saveTax(periods, enabled, Math.min(20, income), Math.min(20, social));
+      setMsg(enabled ? 'Сохранено. Налог начисляется на новые заказы.' : 'Сохранено. Налог не начисляется.');
+    } catch (e: any) { setMsg(`Не удалось сохранить: ${e.message}`); }
+  };
+
+  const download = () => {
+    const name = (uid: string) => drivers.find((d) => d.uid === uid)?.name || uid;
+    const cell = (v: string | number) => `"${String(v).replace(/"/g, '""').replace(/^[=+\-@]/, "'$&")}"`;
+    const lines = [
+      ['Водитель', 'Заказы, сом', 'Подоходный налог, сом', 'Соцфонд, сом', 'Итого, сом'],
+      ...(rows || []).map((r) => [name(r.driverId), r.baseSom, r.incomeSom, r.socialSom, r.incomeSom + r.socialSom]),
+      ['Всего', total.base, total.income, total.social, total.income + total.social]
+    ];
+    // BOM so that Excel reads Cyrillic correctly.
+    const blob = new Blob(['\ufeff' + lines.map((l) => l.map(cell).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `kgtaxi-nalog-${month}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const line = (label: string, value: number) => (
+    <div className="flex justify-between py-1.5 text-sm"><span>{label}</span><span>{rows ? som(value) : '…'}</span></div>
+  );
+
+  return (
+    <div className={card}>
+      <div className="flex justify-between items-center gap-3 flex-wrap mb-3">
+        <div className="font-bold">Налог государству (КР)</div>
+        <label className="text-sm flex items-center gap-2">
+          <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} /> Удерживать с водителей
+        </label>
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="Подоходный налог, %" value={income} onChange={setIncome} />
+        <Field label="Соцфонд, %" value={social} onChange={setSocial} />
+      </div>
+      <div className="mt-3 p-3 rounded-xl bg-teal-50 text-sm">
+        Заказ 200 сом: комиссия {exampleCommission} + налог и Соцфонд {exampleTax}. Водителю остаётся <b>{200 - exampleCommission - exampleTax} сом</b>.
+      </div>
+      <button className={`${btnDark} mt-3`} onClick={save}>Сохранить налог</button>
+      {msg && <div className="mt-3 p-3 rounded-xl bg-emerald-50 text-emerald-800 text-sm">{msg}</div>}
+      <div className="flex justify-between items-center gap-3 mt-4 pt-3 border-t border-neutral-100">
+        <div className="font-bold">К оплате государству</div>
+        <input type="month" className={`${input} max-w-[180px]`} value={month} onChange={(e) => setMonth(e.target.value)} aria-label="Месяц отчёта" />
+      </div>
+      {line('Заказы с налогом за месяц', total.base)}
+      {line('Подоходный налог', total.income)}
+      {line('Соцфонд', total.social)}
+      <div className="flex justify-between py-1.5 font-bold border-t border-neutral-100"><span>Итого</span><span>{rows ? som(total.income + total.social) : '…'}</span></div>
+      <button className={`${btn} mt-2`} disabled={!rows || rows.length === 0} onClick={download}>Скачать отчёт по водителям (Excel)</button>
     </div>
   );
 };
