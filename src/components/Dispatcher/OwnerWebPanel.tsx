@@ -2,6 +2,7 @@ import { tooltipText } from '../../utils/tooltipText';
 import { watchDriverLocations, STALE_AFTER_MS, type DriverLocation } from '../../services/ownerService';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { SETTLEMENT_NAMES } from '../../data/settlements';
+import { demoOn, setDemo } from '../../services/demo';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { User } from 'firebase/auth';
@@ -196,6 +197,13 @@ export const OwnerWebPanel: React.FC<Props> = ({ authUser, onGoogleLogin, onExit
         </div>
         <button className={btn} onClick={onExit}>← К заказу такси</button>
       </div>
+      {demoOn() && (
+        <div className="mb-3 p-3 rounded-xl bg-amber-100 text-amber-900 text-sm flex items-center justify-between gap-3 flex-wrap">
+          <span><b>Показаны примеры.</b> Строки с пометкой «пример», а также суммы и графики с ними — ненастоящие. В базу они не пишутся.</span>
+          <button className={btn} onClick={() => setDemo(false)}>Убрать примеры</button>
+        </div>
+      )}
+      {!demoOn() && <button className="text-xs underline text-neutral-500 mb-2" onClick={() => setDemo(true)}>Показать примеры</button>}
       {error && (
         <div className="mb-3 p-3 rounded-xl bg-amber-50 text-amber-800 text-sm">
           Часть данных не загрузилась: {error}

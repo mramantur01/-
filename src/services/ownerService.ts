@@ -20,6 +20,10 @@ import {
   Timestamp
 } from 'firebase/firestore';
 import { db } from '../firebase';
+import { demoActiveRides, demoApplications, demoBalance, demoCars, demoDrivers, demoOn, demoRides, demoTickets, isDemoId, refuseDemo } from './demo';
+
+/** Adds the sample rows while examples are switched on (see demo.ts). */
+const withDemo = <T>(rows: T[], samples: () => T[]): T[] => (demoOn() ? [...rows, ...samples()] : rows);
 
 export type AppRole = 'admin' | 'dispatcher' | 'driver' | 'driver_blocked' | 'passenger' | null;
 
@@ -97,7 +101,7 @@ export function watchRidesBetween(fromMillis: number, endMillis: number, onData:
     orderBy('createdAt', 'desc'),
     limit(5000)
   );
-  return onSnapshot(q, (s) => onData(s.docs.map((d) => rideFromDoc(d.id, d.data()))), onError);
+  return onSnapshot(q, (s) => onData(withDemo(s.docs.map((d) => rideFromDoc(d.id, d.data())), () => demoRides(fromMillis, endMillis))), onError);
 }
 
 /** Passengers who ordered before the period; everyone else in it is new. */
@@ -116,7 +120,7 @@ export function watchActiveRides(onData: (rides: AppRide[]) => void, onError: (e
     orderBy('createdAt', 'desc'),
     limit(100)
   );
-  return onSnapshot(q, (s) => onData(s.docs.map((d) => rideFromDoc(d.id, d.data()))), onError);
+  return onSnapshot(q, (s) => onData(withDemo(s.docs.map((d) => rideFromDoc(d.id, d.data())), demoActiveRides)), onError);
 }
 
 // ---------- driver applications ----------
@@ -146,6 +150,7 @@ export function watchApplications(onData: (a: DriverApplication[]) => void, onEr
     q,
     (s) =>
       onData(
+        withDemo(
         s.docs.map((d) => {
           const x = d.data();
           return {
@@ -167,7 +172,8 @@ export function watchApplications(onData: (a: DriverApplication[]) => void, onEr
             insuranceUntil: x.insuranceUntil || '',
             createdAt: ms(x.createdAt)
           };
-        })
+        }),
+        demoApplications)
       ),
     onError
   );
@@ -191,6 +197,7 @@ export const PHOTO_TITLES: Record<string, string> = {
 };
 
 export async function fetchPhotos(uid: string): Promise<Record<string, string>> {
+  if (isDemoId(uid)) return {};
   const s = await getDocs(collection(db, 'registrations', uid, 'photos'));
   const out: Record<string, string> = {};
   s.docs.forEach((d) => {
@@ -202,6 +209,7 @@ export async function fetchPhotos(uid: string): Promise<Record<string, string>> 
 
 /** Same as the app: role "driver", face photo for passengers, application approved. */
 export async function approveApplication(a: DriverApplication): Promise<void> {
+  refuseDemo(a.uid);
   const batch = writeBatch(db);
   try {
     const face = await getDoc(doc(db, 'registrations', a.uid, 'photos', 'driver_face'));
@@ -227,6 +235,7 @@ export async function approveApplication(a: DriverApplication): Promise<void> {
 }
 
 export async function rejectApplication(uid: string, reason: string): Promise<void> {
+  refuseDemo(uid);
   await updateDoc(doc(db, 'driver_applications', uid), {
     status: 'rejected',
     rejectReason: reason.slice(0, 200),
@@ -251,6 +260,7 @@ export function watchDrivers(onData: (d: DriverRow[]) => void, onError: (e: Erro
     q,
     (s) =>
       onData(
+        withDemo(
         s.docs.map((d) => {
           const x = d.data();
           return {
@@ -262,13 +272,15 @@ export function watchDrivers(onData: (d: DriverRow[]) => void, onError: (e: Erro
             tariffs: Array.isArray(x.tariffs) ? x.tariffs : [],
             blocked: x.role === 'driver_blocked'
           };
-        })
+        }),
+        demoDrivers)
       ),
     onError
   );
 }
 
 export async function setDriverBlocked(uid: string, blocked: boolean): Promise<void> {
+  refuseDemo(uid);
   await updateDoc(doc(db, 'roles', uid), { role: blocked ? 'driver_blocked' : 'driver', blocked });
 }
 
@@ -326,11 +338,13 @@ export function taxOfRides(rides: { driverId: string | null; createdAt: number; 
 }
 
 export async function setDriverTariffs(uid: string, tariffs: string[]): Promise<void> {
+  refuseDemo(uid);
   await updateDoc(doc(db, 'roles', uid), { tariffs: tariffs.slice(0, 25) });
 }
 
 /** Route and driver of the ride a support message is about. */
 export async function fetchTicketRide(rideId: string): Promise<{ route: string; driver: string; phone: string } | null> {
+  if (isDemoId(rideId)) return { route: 'Ала-Тоо → Аэропорт (пример)', driver: 'Бакыт', phone: '' };
   const ride = (await getDoc(doc(db, 'rides', rideId))).data();
   if (!ride) return null;
   const role = ride.driverId ? (await getDoc(doc(db, 'roles', ride.driverId))).data() : undefined;
@@ -368,6 +382,16 @@ export async function fetchTaxReport(start: number, end: number, periods: TaxPer
     const at = t.departureAt?.toMillis?.() || 0;
     if (t.status !== 'cancelled' && at <= Date.now()) add(t.driverId, at, seatsGross(t));
   });
+  if (demoOn()) {
+    const shown = periods.find((p) => p.to === 0) || { from: 0, to: 0, income: 1, social: 1 };
+    const sample: Record<string, number> = {};
+    demoRides(start, end).forEach((r) => { if (r.status === 'COMPLETED' && r.driverId) sample[r.driverId] = (sample[r.driverId] || 0) + r.priceSom; });
+    const rows = Object.entries(sample).map(([driverId, base]) => {
+      const part = taxParts(shown, base);
+      return { driverId, baseSom: base, incomeSom: part.income, socialSom: part.social };
+    });
+    if (bases.size === 0) return rows;
+  }
   return [...bases.entries()].map(([driverId, list]) =>
     list.reduce(
       (row, base, i) => {
@@ -381,6 +405,7 @@ export async function fetchTaxReport(start: number, end: number, periods: TaxPer
 
 /** Same formula as the app (DriverBalance.compute). */
 export async function fetchDriverBalance(uid: string, cfg: AppConfig, taxPeriods: TaxPeriod[] = []): Promise<DriverBalance> {
+  if (isDemoId(uid)) return demoBalance(uid);
   const rides = await getDocs(query(collection(db, 'rides'), where('driverId', '==', uid), limit(2000)));
   let commission = 0;
   let cardPayout = 0;
@@ -428,6 +453,7 @@ export async function fetchDriverBalance(uid: string, cfg: AppConfig, taxPeriods
 }
 
 export async function addDriverPayment(uid: string, amountSom: number): Promise<void> {
+  refuseDemo(uid);
   await setDoc(doc(db, 'driver_balances', uid), { paidSom: increment(Math.round(amountSom)), updatedAt: serverTimestamp() }, { merge: true });
 }
 
@@ -563,6 +589,7 @@ export function watchDriverLocations(onData: (cars: DriverLocation[]) => void) {
     query(collection(db, 'driver_locations'), limit(500)),
     (s) =>
       onData(
+        withDemo(
         s.docs.map((d) => {
           const v = d.data();
           return {
@@ -576,7 +603,8 @@ export function watchDriverLocations(onData: (cars: DriverLocation[]) => void) {
             busy: v.busy === true,
             updatedAt: v.updatedAt?.toMillis ? v.updatedAt.toMillis() : Date.now()
           };
-        })
+        }),
+        demoCars)
       ),
     () => onData([])
   );
@@ -600,6 +628,7 @@ export function watchTickets(onData: (t: SupportTicket[]) => void, onError: (e: 
     q,
     (s) =>
       onData(
+        withDemo(
         s.docs.map((d) => {
           const x = d.data();
           return {
@@ -612,13 +641,15 @@ export function watchTickets(onData: (t: SupportTicket[]) => void, onError: (e: 
             status: x.status || 'open',
             createdAt: ms(x.createdAt)
           };
-        })
+        }),
+        demoTickets)
       ),
     onError
   );
 }
 
 export async function resolveTicket(id: string): Promise<void> {
+  refuseDemo(id);
   await updateDoc(doc(db, 'support_tickets', id), { status: 'resolved', resolvedAt: serverTimestamp() });
 }
 
@@ -668,5 +699,6 @@ export async function createPhoneOrder(p: {
 
 /** Only the passenger (or the dispatcher who placed a phone order) can cancel by the rules. */
 export async function cancelOwnRide(rideId: string, reason: string): Promise<void> {
+  refuseDemo(rideId);
   await updateDoc(doc(db, 'rides', rideId), { status: 'CANCELLED', cancelReason: reason.slice(0, 100), updatedAt: serverTimestamp() });
 }
