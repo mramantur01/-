@@ -27,6 +27,7 @@ import {
   createPark,
   currentPercent,
   parkDriversQuery,
+  syncParkRides,
   saveCandidates,
   savePark,
   setParkPercent,
@@ -44,15 +45,15 @@ const STATUS: Record<string, string> = { ASSIGNED: 'едет к клиенту',
 const todayStart = () => new Date().setHours(0, 0, 0, 0);
 
 /** Money of every driver in the list, loaded again when `reload` changes. */
-const useBalances = (drivers: DriverRow[], cfg: AppConfig, taxPeriods: TaxPeriod[], reload: unknown) => {
+const useBalances = (drivers: DriverRow[], cfg: AppConfig, taxPeriods: TaxPeriod[], ridesFrom: 'rides' | 'park_rides') => {
   const [bal, setBal] = useState<Record<string, DriverBalance>>({});
   const key = drivers.map((d) => `${d.uid}:${d.parkId}`).join();
   useEffect(() => {
     let alive = true;
-    Promise.all(drivers.map((d) => fetchDriverBalance(d.uid, cfg, taxPeriods).then((b) => [d.uid, b] as const).catch(() => null)))
+    Promise.all(drivers.map((d) => fetchDriverBalance(d.uid, cfg, taxPeriods, ridesFrom).then((b) => [d.uid, b] as const).catch(() => null)))
       .then((all) => alive && setBal(Object.fromEntries(all.filter((x) => x !== null) as (readonly [string, DriverBalance])[])));
     return () => { alive = false; };
-  }, [key, cfg.commissionPercent, taxPeriods, reload]);
+  }, [key, cfg.commissionPercent, taxPeriods, ridesFrom]);
   return bal;
 };
 
@@ -69,7 +70,12 @@ export const ParksTab: React.FC<{
 }> = ({ parks, drivers, cfg, taxPeriods, onView }) => {
   const [edit, setEdit] = useState<Park | 'new' | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
-  const bal = useBalances(drivers.filter((d) => d.parkId), cfg, taxPeriods, null);
+  const bal = useBalances(drivers.filter((d) => d.parkId), cfg, taxPeriods, 'rides');
+  // The park sees orders only through copies: fill in any the driver apps have not written.
+  const parkUids = drivers.filter((d) => d.parkId).map((d) => d.uid).join();
+  useEffect(() => {
+    parkUids.split(',').filter(Boolean).reduce((p, uid) => p.then(() => syncParkRides(uid).catch(() => {})), Promise.resolve());
+  }, [parkUids]);
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -219,7 +225,7 @@ export const ParkPanel: React.FC<{ parkId: string; onExit: () => void; asOwner?:
           return next;
         });
       }, onErr),
-      onSnapshot(query(collection(db, 'rides'), where('driverId', '==', d.uid), limit(2000)), (s) => {
+      onSnapshot(query(collection(db, 'park_rides'), where('driverId', '==', d.uid), limit(2000)), (s) => {
         setRides((all) => ({ ...all, [d.uid]: s.docs.map((x) => rideFromDoc(x.id, x.data())) }));
       }, onErr),
       onSnapshot(query(collection(db, 'sos_alerts'), where('userId', '==', d.uid), limit(20)), (s) => {
@@ -235,7 +241,7 @@ export const ParkPanel: React.FC<{ parkId: string; onExit: () => void; asOwner?:
     return () => us.forEach((u) => u());
   }, [ids]);
 
-  const bal = useBalances(drivers, cfg, taxPeriods, null);
+  const bal = useBalances(drivers, cfg, taxPeriods, 'park_rides');
   const mine = new Set(drivers.map((d) => d.uid));
   const online = Object.values(cars).filter((c) => mine.has(c.id) && Date.now() - c.updatedAt < STALE_AFTER_MS);
   const allRides = drivers.flatMap((d) => rides[d.uid] || []);

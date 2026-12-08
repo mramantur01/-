@@ -245,4 +245,31 @@ export async function fetchAllCandidates(): Promise<Record<string, string>> {
   return out;
 }
 
+/** Owner panel: writes the park_rides/ copies the driver app has not written (old app, closed app). */
+export async function syncParkRides(uid: string): Promise<void> {
+  if (isDemoId(uid)) return;
+  const [rides, copies] = await Promise.all([
+    getDocs(query(collection(db, 'rides'), where('driverId', '==', uid), limit(2000))),
+    getDocs(query(collection(db, 'park_rides'), where('driverId', '==', uid), limit(2000)))
+  ]);
+  const have = new Map(copies.docs.map((d) => [d.id, `${d.data().status}|${d.data().priceSom}|${d.data().paymentMethod}`]));
+  const todo = rides.docs.filter((d) => {
+    const r = d.data();
+    return r.createdAt && have.get(d.id) !== `${r.status}|${r.priceSom}|${r.paymentMethod || 'CASH'}`;
+  });
+  // One by one: a batch would run into the rules' read limit.
+  for (const d of todo) {
+    const r = d.data();
+    await setDoc(doc(db, 'park_rides', d.id), {
+      driverId: r.driverId,
+      status: r.status,
+      priceSom: r.priceSom,
+      paymentMethod: r.paymentMethod || 'CASH',
+      pickupAddress: r.pickupAddress,
+      dropoffAddress: r.dropoffAddress,
+      createdAt: r.createdAt
+    }).catch(() => {});
+  }
+}
+
 export const parkDriversQuery = (parkId: string) => query(collection(db, 'roles'), where('parkId', '==', parkId), limit(300));

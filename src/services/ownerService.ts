@@ -143,6 +143,7 @@ export interface DriverApplication {
   birthDate: string;
   workType: string;
   insuranceUntil: string;
+  taxiLicenseUntil: string;
   createdAt: number;
   reviewedAt: number;
 }
@@ -173,6 +174,7 @@ export function watchApplications(onData: (a: DriverApplication[]) => void, onEr
             birthDate: x.birthDate || '',
             workType: x.workType || '',
             insuranceUntil: x.insuranceUntil || '',
+            taxiLicenseUntil: x.taxiLicenseUntil || '',
             createdAt: ms(x.createdAt),
             reviewedAt: ms(x.reviewedAt)
           };
@@ -192,6 +194,7 @@ export const PHOTO_TITLES: Record<string, string> = {
   license_back: 'Права — обратная',
   tech_passport: 'Техпаспорт',
   insurance: 'ОСАГО',
+  taxi_license: 'Лицензия такси',
   no_criminal: 'Справка о несудимости',
   car_front: 'Авто спереди',
   car_back: 'Авто сзади',
@@ -224,10 +227,17 @@ export async function approveApplication(a: DriverApplication, parkId = ''): Pro
   } catch {
     /* no face photo: approve anyway */
   }
-  // Park history of an earlier approval is kept: it is part of the driver's debt.
-  const spans = spansOf((await getDoc(doc(db, 'roles', a.uid))).data()).map((s) => (s.to === 0 ? { ...s, to: Date.now() } : s));
+  // Park history and document dates of an earlier approval are kept.
+  const old = (await getDoc(doc(db, 'roles', a.uid))).data() || {};
+  const spans = spansOf(old).map((s) => (s.to === 0 ? { ...s, to: Date.now() } : s));
   if (parkId) spans.push({ park: parkId, from: Date.now(), to: 0 });
+  const dates = {
+    insuranceUntil: a.insuranceUntil || old.insuranceUntil || '',
+    inspectionUntil: old.inspectionUntil || '',
+    taxiLicenseUntil: a.taxiLicenseUntil || old.taxiLicenseUntil || ''
+  };
   batch.set(doc(db, 'roles', a.uid), {
+    ...Object.fromEntries(Object.entries(dates).filter(([, v]) => v)),
     ...(parkId ? { parkId } : {}),
     ...(spans.length ? { parkSpans: spans } : {}),
     role: 'driver',
@@ -264,6 +274,8 @@ export interface DriverRow {
   /** Taxi park the driver is in now, or empty. */
   parkId: string;
   parkSpans: ParkSpan[];
+  /** "ДД.ММ.ГГГГ" or empty. */
+  taxiLicenseUntil: string;
 }
 
 export const driverFromDoc = (uid: string, x: any): DriverRow => ({
@@ -275,7 +287,8 @@ export const driverFromDoc = (uid: string, x: any): DriverRow => ({
   tariffs: Array.isArray(x.tariffs) ? x.tariffs : [],
   blocked: x.role === 'driver_blocked',
   parkId: x.parkId || '',
-  parkSpans: spansOf(x)
+  parkSpans: spansOf(x),
+  taxiLicenseUntil: x.taxiLicenseUntil || ''
 });
 
 export function watchDrivers(onData: (d: DriverRow[]) => void, onError: (e: Error) => void) {
@@ -290,6 +303,20 @@ export function watchDrivers(onData: (d: DriverRow[]) => void, onError: (e: Erro
       ),
     onError
   );
+}
+
+/** Days left of a "ДД.ММ.ГГГГ" date including today; null when empty or wrong. */
+export function daysLeft(date: string): number | null {
+  const m = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(date.trim());
+  if (!m) return null;
+  const end = new Date(+m[3], +m[2] - 1, +m[1]);
+  if (end.getDate() !== +m[1] || end.getMonth() !== +m[2] - 1) return null;
+  return Math.floor((end.getTime() + 86_400_000 - Date.now()) / 86_400_000);
+}
+
+export async function setTaxiLicense(uid: string, until: string): Promise<void> {
+  refuseDemo(uid);
+  await updateDoc(doc(db, 'roles', uid), { taxiLicenseUntil: until.trim().slice(0, 10) });
 }
 
 export async function setDriverBlocked(uid: string, blocked: boolean): Promise<void> {
@@ -421,9 +448,9 @@ export async function fetchTaxReport(start: number, end: number, periods: TaxPer
 }
 
 /** Same formula as the app (DriverBalance.compute). */
-export async function fetchDriverBalance(uid: string, cfg: AppConfig, taxPeriods: TaxPeriod[] = []): Promise<DriverBalance> {
+export async function fetchDriverBalance(uid: string, cfg: AppConfig, taxPeriods: TaxPeriod[] = [], ridesFrom: 'rides' | 'park_rides' = 'rides'): Promise<DriverBalance> {
   if (isDemoId(uid)) return demoBalance(uid);
-  const rides = await getDocs(query(collection(db, 'rides'), where('driverId', '==', uid), limit(2000)));
+  const rides = await getDocs(query(collection(db, ridesFrom), where('driverId', '==', uid), limit(2000)));
   let commission = 0;
   let cardPayout = 0;
   let cancelled = 0;

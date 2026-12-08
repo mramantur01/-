@@ -103,7 +103,8 @@ export const demoDrivers = () =>
     tariffs: i % 6 === 0 ? ['econom', 'comfort'] : ['econom'],
     blocked: i % 33 === 32,
     parkId: parkOfDriver(i),
-    parkSpans: parkOfDriver(i) ? [{ park: parkOfDriver(i), from: 0, to: 0 }] : []
+    parkSpans: parkOfDriver(i) ? [{ park: parkOfDriver(i), from: 0, to: 0 }] : [],
+    taxiLicenseUntil: i % 3 === 0 ? '' : i % 17 === 1 ? '01.12.2026' : '15.09.2027'
   }));
 
 /** The first 42 sample drivers are in one sample park, the next 18 in another. */
@@ -129,7 +130,7 @@ export const demoApplications = () => [
   {
     uid: 'demo-a1', fullName: 'Эрмек (пример)', phone: '', city: 'Бишкек', car: 'Toyota Prius 2016', plate: '01KG555EEE',
     licenseNumber: '—', passportNumber: '—', experienceYears: 6, payPhone: '', tariffs: ['econom'], status: 'pending',
-    rejectReason: '', birthDate: '', workType: '', insuranceUntil: '', createdAt: Date.now() - 2 * HOUR, reviewedAt: 0
+    rejectReason: '', birthDate: '', workType: '', insuranceUntil: '', taxiLicenseUntil: '', createdAt: Date.now() - 2 * HOUR, reviewedAt: 0
   }
 ];
 

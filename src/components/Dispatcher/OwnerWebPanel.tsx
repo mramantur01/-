@@ -18,6 +18,8 @@ import {
   DriverBalance,
   DriverRow,
   PHOTO_TITLES,
+  daysLeft,
+  setTaxiLicense,
   SupportTicket,
   SosAlert,
   watchSos,
@@ -1025,6 +1027,7 @@ const ApplicationView: React.FC<{ app: DriverApplication; parks: Park[]; onDone:
         <div>Паспорт: {app.passportNumber}</div>
         <div>Права: {app.licenseNumber} • стаж {app.experienceYears} лет</div>
         <div>ОСАГО до: {app.insuranceUntil || '—'}</div>
+        <div>Лицензия такси до: {app.taxiLicenseUntil || 'нет'}</div>
         {app.payPhone && <div>Для переводов: {app.payPhone}</div>}
       </div>
 
@@ -1137,12 +1140,14 @@ const DriversTab: React.FC<{ drivers: DriverRow[]; cfg: AppConfig; taxPeriods: T
   const totalDebt = Object.values(bal).reduce((s, b) => s + Math.max(0, b.debtSom), 0);
   const cars = useCars();
   const [search, setSearch] = useState('');
-  const [filter, setFilter] = useState<'all' | 'debt' | 'blocked'>('all');
+  const [filter, setFilter] = useState<'all' | 'debt' | 'blocked' | 'license'>('all');
   const [tariffsFor, setTariffsFor] = useState<DriverRow | null>(null);
   const debtors = drivers.filter((d) => (bal[d.uid]?.debtSom || 0) > 0);
   const blocked = drivers.filter((d) => d.blocked);
+  // Licences that have ended or end within two weeks.
+  const licenseSoon = drivers.filter((d) => (daysLeft(d.taxiLicenseUntil) ?? 99) <= 14);
   const q = search.trim().toLowerCase();
-  const shown = (filter === 'debt' ? debtors : filter === 'blocked' ? blocked : drivers)
+  const shown = (filter === 'debt' ? debtors : filter === 'blocked' ? blocked : filter === 'license' ? licenseSoon : drivers)
     .filter((d) => !q || `${d.name} ${d.payPhone} ${d.car} ${d.plate}`.toLowerCase().includes(q))
     .sort((a, b) => (bal[b.uid]?.debtSom || 0) - (bal[a.uid]?.debtSom || 0));
   if (drivers.length === 0) return <div className={`${card} text-sm text-neutral-500`}>Водителей пока нет.</div>;
@@ -1151,7 +1156,7 @@ const DriversTab: React.FC<{ drivers: DriverRow[]; cfg: AppConfig; taxPeriods: T
       <input className={input} placeholder="🔍 Имя, телефон или номер машины" value={search} onChange={(e) => setSearch(e.target.value)} />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Chips
-          items={[['all', `Все (${drivers.length})`], ['debt', `Должники (${debtors.length})`], ['blocked', `Заблокированы (${blocked.length})`]]}
+          items={[['all', `Все (${drivers.length})`], ['debt', `Должники (${debtors.length})`], ['blocked', `Заблокированы (${blocked.length})`], ['license', `Лицензия кончается (${licenseSoon.length})`]]}
           value={filter}
           onChange={setFilter}
         />
@@ -1173,6 +1178,17 @@ const DriversTab: React.FC<{ drivers: DriverRow[]; cfg: AppConfig; taxPeriods: T
                     {d.blocked ? '● заблокирован' : car ? (car.busy ? '● на заказе' : '● на линии') : '● не в сети'}
                   </div>
                   <div className="text-xs text-neutral-500">{d.car} • {d.plate}</div>
+                  <button
+                    className={`block text-xs underline ${(daysLeft(d.taxiLicenseUntil) ?? 99) <= 14 ? 'text-red-700 font-semibold' : 'text-neutral-500'}`}
+                    onClick={() => {
+                      const typed = window.prompt(`Лицензия такси водителя ${d.name} действует до (ДД.ММ.ГГГГ). Пусто — лицензии нет.`, d.taxiLicenseUntil);
+                      if (typed === null) return;
+                      if (typed.trim() && daysLeft(typed) === null) return setMsg('Дата нужна в виде ДД.ММ.ГГГГ');
+                      setTaxiLicense(d.uid, typed).then(() => setMsg('Срок лицензии сохранён')).catch((e) => setMsg(e.message));
+                    }}
+                  >
+                    {d.taxiLicenseUntil ? `лицензия ${(daysLeft(d.taxiLicenseUntil) ?? 0) < 0 ? 'закончилась' : 'до'} ${d.taxiLicenseUntil}` : 'лицензия не указана'}
+                  </button>
                   <div className="text-xs text-neutral-500">поездок {b ? b.trips : '…'} • отмен {b ? b.cancelled : '…'}{b && b.taxSom > 0 ? ` • налог ${som(b.taxSom)}` : ''}{b && b.parkSom > 0 ? ` • доля парка ${som(b.parkSom)}` : ''}</div>
                 </div>
                 <div className="text-right">
