@@ -119,5 +119,6 @@ export const demoApplications = () => [
 ];
 
 export const demoTickets = () => [
-  { id: 'demo-t1', userId: 'demo-p1', name: 'Айгуль (пример)', phone: '', text: 'Забыла сумку в машине', rideId: 'demo-r1', status: 'open', createdAt: Date.now() - 3 * HOUR }
+  { id: 'demo-t1', userId: 'demo-p1', name: 'Айгуль (пример)', phone: '', text: 'Забыла сумку в машине', rideId: 'demo-r1', status: 'open', createdAt: Date.now() - 3 * HOUR, resolvedAt: 0 },
+  { id: 'demo-t2', userId: 'demo-d0', name: 'Азамат (пример)', phone: '', text: 'Подскажите, куда перевести долг по комиссии?', rideId: '', status: 'open', createdAt: Date.now() - 5 * HOUR, resolvedAt: 0 }
 ];

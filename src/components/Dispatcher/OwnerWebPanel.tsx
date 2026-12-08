@@ -232,7 +232,7 @@ export const OwnerWebPanel: React.FC<Props> = ({ authUser, onGoogleLogin, onExit
       {tab === 'apps' && isAdmin && <AppsTab apps={apps} />}
       {tab === 'drivers' && isAdmin && <DriversTab drivers={drivers} cfg={cfg} taxPeriods={taxPeriods} />}
       {tab === 'prices' && isAdmin && <PricesTab cfg={cfg} drivers={drivers} taxPeriods={taxPeriods} />}
-      {tab === 'support' && isAdmin && <SupportTab tickets={tickets} />}
+      {tab === 'support' && isAdmin && <SupportTab tickets={tickets} drivers={drivers} cfg={cfg} taxPeriods={taxPeriods} />}
     </div>
   );
 };
@@ -1464,43 +1464,190 @@ const Field: React.FC<{ label: string; value: number; onChange: (v: number) => v
 );
 
 // ------------------------------------------------------------------ support
-const TicketRide: React.FC<{ rideId: string }> = ({ rideId }) => {
-  const [info, setInfo] = useState<{ route: string; driver: string; phone: string } | null>(null);
-  useEffect(() => { fetchTicketRide(rideId).then(setInfo).catch(() => {}); }, [rideId]);
-  if (!info) return null;
+type Topic = 'money' | 'lost' | 'complaint' | 'other';
+const TOPICS: Record<Topic, { name: string; style: string; words?: RegExp }> = {
+  money: { name: 'Оплата и долг', style: 'bg-amber-100 text-amber-900', words: /долг|комисс|оплат|перев|деньг|сдач|карыз|төл|акча/i },
+  lost: { name: 'Забытые вещи', style: 'bg-sky-100 text-sky-900', words: /забыл|потерял|оставил|сумк|кошел|унутуп|жоготт/i },
+  complaint: { name: 'Жалобы', style: 'bg-red-50 text-red-700', words: /груб|жалоб|хам|опозд|не приехал|опасн|курил|обман|даттан/i },
+  other: { name: 'Другое', style: 'bg-neutral-100 text-neutral-700' }
+};
+/** The topic is guessed from the words of the message. */
+const topicOf = (t: SupportTicket): Topic => (['money', 'lost', 'complaint'] as Topic[]).find((k) => TOPICS[k].words!.test(t.text)) || 'other';
+
+const SupportTab: React.FC<{ tickets: SupportTicket[]; drivers: DriverRow[]; cfg: AppConfig; taxPeriods: TaxPeriod[] }> = ({ tickets, drivers, cfg, taxPeriods }) => {
+  const [filter, setFilter] = useState<'all' | Topic | 'resolved'>('all');
+  const [picked, setPicked] = useState<string | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const now = Date.now();
+  const waiting = tickets.filter((t) => t.status === 'open');
+  const old = waiting.filter((t) => now - t.createdAt > DAY).length;
+  // Whoever waits longest comes first.
+  const shown =
+    filter === 'resolved'
+      ? tickets.filter((t) => t.status !== 'open')
+      : waiting.filter((t) => filter === 'all' || topicOf(t) === filter).sort((a, b) => a.createdAt - b.createdAt);
+  const open = shown.find((t) => t.id === picked) || shown[0];
   return (
-    <>
-      {info.phone && <a className={btn} href={telHref(info.phone)}>Позвонить водителю</a>}
-      <div className="w-full order-first text-xs text-neutral-500">Поездка: {info.route}{info.driver ? ` • водитель ${info.driver}` : ''}</div>
-    </>
+    <div className="space-y-3">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        <Kpi label="Ждут ответа" value={waiting.length} note="" />
+        <Kpi label="Ждут дольше суток" value={old} note="" warn={old > 0} />
+        <Kpi label="Решено за 7 дней" value={tickets.filter((t) => t.status !== 'open' && now - t.resolvedAt < 7 * DAY).length} note="" />
+        <Kpi label="Новые сегодня" value={tickets.filter((t) => t.createdAt >= dayStart(now)).length} note="" />
+      </div>
+      <Chips
+        items={[
+          ['all', `Все (${waiting.length})`],
+          ...(Object.keys(TOPICS) as Topic[]).map((k) => [k, `${TOPICS[k].name} (${waiting.filter((t) => topicOf(t) === k).length})`] as [Topic, string]),
+          ['resolved', `Решённые (${tickets.length - waiting.length})`]
+        ]}
+        value={filter}
+        onChange={setFilter}
+      />
+      {msg && <div className="p-3 rounded-xl bg-emerald-50 text-emerald-800 text-sm">{msg}</div>}
+      {!open && <div className={`${card} text-sm text-neutral-500`}>{filter === 'all' ? 'Все обращения решены.' : 'Здесь пока пусто.'}</div>}
+      {open && (
+        <div className="grid lg:grid-cols-[1fr_2.2fr] gap-3 items-start">
+          <div className="space-y-2 lg:max-h-[720px] lg:overflow-y-auto">
+            {shown.map((t) => (
+              <button
+                key={t.id}
+                onClick={() => { setPicked(t.id); setMsg(null); }}
+                className={`w-full text-left rounded-2xl bg-white p-3 border-2 ${t.id === open.id ? 'border-teal-600' : 'border-neutral-200'}`}
+              >
+                <div className="flex justify-between gap-2">
+                  <span className="font-bold">{t.name || 'Без имени'}</span>
+                  <span className="text-xs text-neutral-500 whitespace-nowrap">{ago(t.createdAt)}</span>
+                </div>
+                <div className="text-xs text-neutral-500 truncate">{t.text}</div>
+                <span className={`inline-block mt-1 px-2 py-0.5 rounded-full text-xs ${TOPICS[topicOf(t)].style}`}>{TOPICS[topicOf(t)].name}</span>
+              </button>
+            ))}
+          </div>
+          <TicketView
+            key={open.id}
+            ticket={open}
+            earlier={tickets.filter((t) => t.userId === open.userId && t.id !== open.id).length}
+            driver={drivers.find((d) => d.uid === open.userId)}
+            cfg={cfg}
+            taxPeriods={taxPeriods}
+            onDone={(t) => { setPicked(null); setMsg(t); }}
+          />
+        </div>
+      )}
+    </div>
   );
 };
 
-const SupportTab: React.FC<{ tickets: SupportTicket[] }> = ({ tickets }) => {
-  const [filter, setFilter] = useState<'open' | 'resolved'>('open');
+/** One message with who wrote it, ready replies and what can be done about it. */
+const TicketView: React.FC<{
+  ticket: SupportTicket;
+  earlier: number;
+  driver?: DriverRow;
+  cfg: AppConfig;
+  taxPeriods: TaxPeriod[];
+  onDone: (message: string) => void;
+}> = ({ ticket, earlier, driver, cfg, taxPeriods, onDone }) => {
+  const [ride, setRide] = useState<{ route: string; driver: string; phone: string } | null>(null);
+  const [balance, setBalance] = useState<DriverBalance | null>(null);
+  const [reply, setReply] = useState('');
   const [err, setErr] = useState<string | null>(null);
-  const open = tickets.filter((t) => t.status === 'open');
-  const shown = filter === 'open' ? open : tickets.filter((t) => t.status !== 'open');
+  const [note, setNote] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { if (ticket.rideId) fetchTicketRide(ticket.rideId).then(setRide).catch(() => {}); }, [ticket.rideId]);
+  const loadBalance = () => { if (driver) fetchDriverBalance(driver.uid, cfg, taxPeriods).then(setBalance).catch((e) => setErr(e.message)); };
+  useEffect(loadBalance, [driver?.uid, cfg.commissionPercent, taxPeriods]);
+
+  const phone = ticket.phone || driver?.payPhone || '';
+  const debt = balance ? Math.max(0, balance.debtSom) : 0;
+  const payTo = cfg.payPhone ? `на MBank ${cfg.payPhone}${cfg.payName ? ` (${cfg.payName})` : ''}` : '';
+  const replies: [string, string][] = [
+    ['Номер для перевода долга', `Здравствуйте! Переведите, пожалуйста, ${debt ? `${debt} сом` : 'долг по комиссии'} ${payTo || 'на наш номер'} и пришлите чек.`],
+    ['Нашли вашу вещь', 'Здравствуйте! Ваша вещь найдена. Когда и где вам удобно её забрать?'],
+    ['Разбираемся, перезвоним', 'Здравствуйте! Получили ваше обращение, разбираемся и скоро перезвоним.'],
+    ['Извините за неудобство', 'Здравствуйте! Приносим извинения за неудобство. Спасибо, что написали, мы примем меры.']
+  ];
+  const run = async (f: () => Promise<void>, after: () => void) => {
+    setBusy(true);
+    setErr(null);
+    try { await f(); after(); } catch (e: any) { setErr(e.message); }
+    setBusy(false);
+  };
+
   return (
-    <div className="space-y-3">
-      <Chips items={[['open', `Ждут ответа (${open.length})`], ['resolved', `Решённые (${tickets.length - open.length})`]]} value={filter} onChange={setFilter} />
-      {err && <div className="p-3 rounded-xl bg-amber-50 text-amber-800 text-sm">{err}</div>}
-      {shown.length === 0 && <div className={`${card} text-sm text-neutral-500`}>{filter === 'open' ? 'Все обращения решены.' : 'Здесь пока пусто.'}</div>}
-      {shown.map((t) => (
-        <div key={t.id} className={card}>
-          <div className="flex justify-between gap-2">
-            <span className="font-bold">{t.name || 'Без имени'}</span>
-            <span className="text-xs text-neutral-500">{ago(t.createdAt)}</span>
-          </div>
-          <div className="text-sm my-2 whitespace-pre-wrap">{t.text}</div>
-          <div className="flex flex-wrap items-center gap-2">
-            {t.phone && <a className={btnDark} href={telHref(t.phone)}>Позвонить</a>}
-            {t.phone && <a className={btn} href={waHref(t.phone)} target="_blank" rel="noreferrer">WhatsApp</a>}
-            {t.rideId && <TicketRide rideId={t.rideId} />}
-            {t.status === 'open' && <button className={btn} onClick={() => resolveTicket(t.id).catch((e) => setErr(e.message))}>✓ Решено</button>}
-          </div>
+    <div className={`${card} space-y-3`}>
+      <div className="flex flex-wrap justify-between gap-2">
+        <div>
+          <h3 className="text-xl font-black">{ticket.name || 'Без имени'}</h3>
+          <div className="text-sm text-neutral-500">{driver ? `Водитель • ${driver.car} ${driver.plate}` : 'Пассажир'} • {fmt(ticket.createdAt)}</div>
         </div>
-      ))}
+        {phone ? (
+          <div className="flex gap-2 items-start">
+            <a className={btn} href={telHref(phone)}>Позвонить</a>
+            <a className={btn} href={waHref(phone)} target="_blank" rel="noreferrer">WhatsApp</a>
+          </div>
+        ) : (
+          <span className="text-xs text-neutral-500">Номер телефона не указан</span>
+        )}
+      </div>
+      <div className="rounded-xl bg-neutral-100 p-3 text-sm whitespace-pre-wrap">{ticket.text}</div>
+      {ride && (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <span>Поездка: {ride.route}{ride.driver ? ` • водитель ${ride.driver}` : ''}</span>
+          {ride.phone && <a className={btn} href={telHref(ride.phone)}>Позвонить водителю</a>}
+        </div>
+      )}
+      <div className={`grid gap-2 ${driver ? 'grid-cols-3' : 'grid-cols-1'}`}>
+        {driver && <Kpi label="Долг сейчас" value={balance ? som(debt) : '…'} note="" warn={debt > 0} />}
+        {driver && <Kpi label="Поездок всего" value={balance ? balance.trips : '…'} note="" />}
+        <Kpi label="Обращений раньше" value={earlier} note="" />
+      </div>
+      <div>
+        <div className="text-xs text-neutral-500 mb-1">Готовые ответы:</div>
+        <div className="flex flex-wrap gap-2 mb-2">
+          {replies.map(([title, text]) => <button key={title} className={`${btn} !py-1`} onClick={() => { setReply(text); setNote(null); }}>{title}</button>)}
+        </div>
+        <textarea className={input} rows={3} placeholder="Ответ — выберите готовый или напишите свой" value={reply} onChange={(e) => setReply(e.target.value)} />
+        {!cfg.payPhone && reply.includes('на наш номер') && <div className="text-xs text-red-700">Номер для перевода не задан: впишите его в «Цены и правила» → «Комиссия и оплата».</div>}
+      </div>
+      {note && <div className="text-sm text-emerald-800">{note}</div>}
+      {err && <div className="p-3 rounded-xl bg-red-50 text-red-800 text-sm">{err}</div>}
+      <div className="flex flex-wrap gap-2">
+        {phone && (
+          <a
+            className={`${btnDark} ${reply.trim() ? '' : 'opacity-50 pointer-events-none'}`}
+            href={`${waHref(phone)}?text=${encodeURIComponent(reply.trim())}`}
+            target="_blank"
+            rel="noreferrer"
+          >
+            Отправить в WhatsApp
+          </a>
+        )}
+        <button
+          className={btn}
+          disabled={!reply.trim()}
+          onClick={() => navigator.clipboard.writeText(reply.trim()).then(() => setNote('Ответ скопирован'), () => setErr('Не удалось скопировать'))}
+        >
+          Скопировать ответ
+        </button>
+        {driver && debt > 0 && (
+          <button
+            className={btn}
+            disabled={busy}
+            onClick={() => {
+              const typed = window.prompt(`Сколько сом получено от водителя ${driver.name}?`, String(debt));
+              const amount = Math.round(Number(typed));
+              if (!typed || !(amount > 0)) return;
+              run(() => addDriverPayment(driver.uid, amount), () => { setNote(`Оплата ${som(amount)} записана`); loadBalance(); });
+            }}
+          >
+            Принять оплату
+          </button>
+        )}
+        {ticket.status === 'open' && (
+          <button className={btn} disabled={busy} onClick={() => run(() => resolveTicket(ticket.id), () => onDone(`Обращение «${ticket.name}» решено`))}>✓ Решено</button>
+        )}
+      </div>
     </div>
   );
 };

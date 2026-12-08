@@ -622,6 +622,7 @@ export interface SupportTicket {
   rideId: string;
   status: string;
   createdAt: number;
+  resolvedAt: number;
 }
 
 export function watchTickets(onData: (t: SupportTicket[]) => void, onError: (e: Error) => void) {
@@ -641,7 +642,8 @@ export function watchTickets(onData: (t: SupportTicket[]) => void, onError: (e: 
             text: x.text || '',
             rideId: x.rideId || '',
             status: x.status || 'open',
-            createdAt: ms(x.createdAt)
+            createdAt: ms(x.createdAt),
+            resolvedAt: ms(x.resolvedAt)
           };
         }),
         demoTickets)
