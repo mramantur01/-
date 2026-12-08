@@ -55,8 +55,11 @@ import {
   fetchEarlierPassengers,
   watchTickets
 } from '../../services/ownerService';
+import { Kpi, Chips, btn, btnDark, btnRed, card, fmt, input, som, telHref } from './panelUi';
+import { ParkPanel, ParksTab } from './ParksView';
+import { fetchAllCandidates, fetchMyPark, lastDigits, setDriverPark, watchParks, type Park } from '../../services/parkService';
 
-type Tab = 'live' | 'apps' | 'drivers' | 'prices' | 'support' | 'stats' | 'sos' | 'money' | 'news';
+type Tab = 'live' | 'apps' | 'drivers' | 'prices' | 'support' | 'stats' | 'sos' | 'money' | 'news' | 'parks';
 
 const STATUS_RU: Record<string, string> = {
   SEARCHING: 'Ищет водителя',
@@ -68,30 +71,6 @@ const STATUS_RU: Record<string, string> = {
   CANCELLED: 'Отменён'
 };
 
-const fmt = (t: number) => (t ? new Date(t).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—');
-const som = (n: number) => `${Math.round(n).toLocaleString('ru-RU')} сом`;
-
-const card = 'bg-white rounded-2xl border border-neutral-200 p-4';
-const btn = 'inline-block px-3 py-2 rounded-xl text-sm font-semibold border border-teal-500 text-teal-800 bg-white hover:bg-teal-50 disabled:opacity-50';
-const btnDark = 'inline-block px-3 py-2 rounded-xl text-sm font-semibold bg-teal-600 text-white hover:bg-teal-700 disabled:opacity-50';
-const btnRed = 'inline-block px-3 py-2 rounded-xl text-sm font-semibold border border-red-300 text-red-700 bg-white hover:bg-red-50';
-const input = 'w-full px-3 py-2 rounded-xl border border-neutral-300 text-sm bg-white';
-
-const Chips = <T extends string | number>({ items, value, onChange }: { items: [T, string][]; value: T; onChange: (v: T) => void }) => (
-  <div className="flex flex-wrap gap-2">
-    {items.map(([id, label]) => (
-      <button
-        key={id}
-        onClick={() => onChange(id)}
-        className={`px-4 py-2 rounded-full text-sm font-semibold border ${value === id ? 'bg-neutral-900 border-neutral-900 text-white' : 'bg-white border-neutral-200'}`}
-      >
-        {label}
-      </button>
-    ))}
-  </div>
-);
-
-const telHref = (phone: string) => `tel:${phone.replace(/[^+\d]/g, '')}`;
 /** WhatsApp needs the number with the country code and without "+". */
 const waHref = (phone: string) => {
   let d = phone.replace(/\D/g, '');
@@ -137,6 +116,16 @@ export const OwnerWebPanel: React.FC<Props> = ({ authUser, onGoogleLogin, onExit
   const [sos, setSos] = useState<SosAlert[]>([]);
   const [cfg, setCfg] = useState<AppConfig>(DEFAULT_CONFIG);
   const [taxPeriods, setTaxPeriods] = useState<TaxPeriod[]>([]);
+  const [parks, setParks] = useState<Park[]>([]);
+  /** Park this account directs (undefined while checking). */
+  const [myPark, setMyPark] = useState<string | null | undefined>(undefined);
+  /** The owner looking at a park's own page. */
+  const [viewPark, setViewPark] = useState<string | null>(null);
+
+  useEffect(() => {
+    setMyPark(undefined);
+    fetchMyPark(authUser?.email || null).then(setMyPark);
+  }, [authUser]);
 
   useEffect(() => {
     if (!authUser) { setRole(null); return; }
@@ -168,24 +157,28 @@ export const OwnerWebPanel: React.FC<Props> = ({ authUser, onGoogleLogin, onExit
 
   useEffect(() => {
     if (!isAdmin) return;
-    const us = [watchApplications(setApps, onErr), watchDrivers(setDrivers, onErr), watchTickets(setTickets, onErr), watchConfig(setCfg), watchTax(setTaxPeriods)];
+    const us = [watchApplications(setApps, onErr), watchDrivers(setDrivers, onErr), watchTickets(setTickets, onErr), watchConfig(setCfg), watchTax(setTaxPeriods), watchParks(setParks, onErr)];
     return () => us.forEach((u) => u());
   }, [isAdmin]);
 
   if (!authUser) {
     return (
-      <Gate title="Вход для владельца и диспетчеров" onExit={onExit}>
+      <Gate title="Вход для владельца, диспетчеров и таксопарков" onExit={onExit}>
         <p className="text-sm text-neutral-600 mb-4">Войдите тем же Google-аккаунтом, что и в приложении KG Taxi.</p>
         <button className={btnDark} onClick={onGoogleLogin}>Войти через Google</button>
       </Gate>
     );
   }
   if (role === undefined) return <Gate title="Проверяем доступ…" onExit={onExit} />;
+  if (!isStaff && myPark === undefined) return <Gate title="Проверяем доступ…" onExit={onExit} />;
+  if (!isStaff && myPark) return <ParkPanel parkId={myPark} onExit={onExit} />;
+  if (isAdmin && viewPark) return <ParkPanel parkId={viewPark} onExit={() => setViewPark(null)} asOwner />;
   if (!isStaff) {
     return (
       <Gate title="Нет доступа" onExit={onExit}>
         <p className="text-sm text-neutral-600">
-          Панель открыта только владельцу и диспетчерам. Владелец выдаёт доступ в базе Firebase: коллекция <code>roles</code>,
+          Таксопарку: попросите владельца KG Taxi добавить ваш Google-адрес <b>{authUser.email}</b> и войдите снова.
+          Панель диспетчеров открыта только владельцу и диспетчерам. Владелец выдаёт доступ в базе Firebase: коллекция <code>roles</code>,
           документ с вашим uid, поле <code>role</code> = <code>admin</code> или <code>dispatcher</code>.
         </p>
         <p className="text-xs text-neutral-500 mt-3 break-all">Ваш uid: {authUser.uid}</p>
@@ -204,6 +197,7 @@ export const OwnerWebPanel: React.FC<Props> = ({ authUser, onGoogleLogin, onExit
       ? ([
           ['apps', 'Заявки', pendingApps],
           ['drivers', 'Водители', 0],
+          ['parks', 'Таксопарки', 0],
           ['prices', 'Цены и правила', 0],
           ['support', 'Поддержка', openTickets]
         ] as [Tab, string, number][])
@@ -260,8 +254,9 @@ export const OwnerWebPanel: React.FC<Props> = ({ authUser, onGoogleLogin, onExit
           pendingApps={pendingApps} openTickets={openTickets} onTab={setTab} />
       )}
       {tab === 'stats' && <StatsTab cfg={cfg} taxPeriods={taxPeriods} />}
-      {tab === 'apps' && isAdmin && <AppsTab apps={apps} />}
-      {tab === 'drivers' && isAdmin && <DriversTab drivers={drivers} cfg={cfg} taxPeriods={taxPeriods} />}
+      {tab === 'apps' && isAdmin && <AppsTab apps={apps} parks={parks} />}
+      {tab === 'drivers' && isAdmin && <DriversTab drivers={drivers} cfg={cfg} taxPeriods={taxPeriods} parks={parks} />}
+      {tab === 'parks' && isAdmin && <ParksTab parks={parks} drivers={drivers} cfg={cfg} taxPeriods={taxPeriods} onView={setViewPark} />}
       {tab === 'prices' && isAdmin && <PricesTab cfg={cfg} drivers={drivers} taxPeriods={taxPeriods} />}
       {tab === 'support' && isAdmin && <SupportTab tickets={tickets} drivers={drivers} cfg={cfg} taxPeriods={taxPeriods} />}
     </div>
@@ -528,14 +523,6 @@ const LiveTab: React.FC<{
     </div>
   );
 };
-
-const Kpi: React.FC<{ label: string; value: React.ReactNode; note: string; warn?: boolean }> = ({ label, value, note, warn }) => (
-  <div className={`rounded-2xl p-3 border ${warn ? 'bg-red-50 border-red-200 text-red-800' : 'bg-white border-neutral-200'}`}>
-    <div className="text-xs text-neutral-500">{label}</div>
-    <div className="text-xl font-black whitespace-nowrap">{value}</div>
-    <div className="text-xs text-neutral-500 min-h-4">{note}</div>
-  </div>
-);
 
 const Stat: React.FC<{ label: string; value: React.ReactNode; warn?: boolean }> = ({ label, value, warn }) => (
   <div className={`rounded-2xl p-3 ${warn ? 'bg-red-50 text-red-800' : 'bg-white border border-neutral-200'}`}>
@@ -920,7 +907,7 @@ const StatsTab: React.FC<{ cfg: AppConfig; taxPeriods: TaxPeriod[] }> = ({ cfg, 
 };
 
 // ------------------------------------------------------------------ applications
-const AppsTab: React.FC<{ apps: DriverApplication[] }> = ({ apps }) => {
+const AppsTab: React.FC<{ apps: DriverApplication[]; parks: Park[] }> = ({ apps, parks }) => {
   const [filter, setFilter] = useState<'pending' | 'approved' | 'rejected'>('pending');
   const [picked, setPicked] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
@@ -964,7 +951,7 @@ const AppsTab: React.FC<{ apps: DriverApplication[] }> = ({ apps }) => {
               </button>
             ))}
           </div>
-          <ApplicationView key={open.uid} app={open} onDone={(t) => { setPicked(null); setMsg(t); }} />
+          <ApplicationView key={open.uid} app={open} parks={parks} onDone={(t) => { setPicked(null); setMsg(t); }} />
         </div>
       )}
     </div>
@@ -976,7 +963,15 @@ const MAIN_PHOTOS = ['license', 'passport', 'driver_face', 'car_front', 'car_lef
 const REASONS = ['Не те фото', 'Фото не читается', 'Права просрочены', 'Машина не подходит'];
 
 /** One application with everything needed to decide, on one screen. */
-const ApplicationView: React.FC<{ app: DriverApplication; onDone: (message: string) => void }> = ({ app, onDone }) => {
+const ApplicationView: React.FC<{ app: DriverApplication; parks: Park[]; onDone: (message: string) => void }> = ({ app, parks, onDone }) => {
+  const [parkId, setParkId] = useState('');
+  const [invitedBy, setInvitedBy] = useState('');
+  useEffect(() => {
+    fetchAllCandidates().then((all) => {
+      const found = all[lastDigits(app.phone)] || '';
+      if (found && app.phone) { setInvitedBy(found); setParkId(found); }
+    });
+  }, [app.uid]);
   const [photos, setPhotos] = useState<Record<string, string> | null>(null);
   const [checked, setChecked] = useState<string[]>([]);
   const [tariffs, setTariffs] = useState<string[]>(app.tariffs);
@@ -1000,7 +995,7 @@ const ApplicationView: React.FC<{ app: DriverApplication; onDone: (message: stri
   const approve = () => {
     const left = CHECKS.length - checked.length;
     if (!window.confirm(left ? `Не отмечено пунктов: ${left}. Всё равно одобрить?` : `Одобрить водителя ${app.fullName}?`)) return;
-    act(() => approveApplication({ ...app, tariffs }), `${app.fullName}: одобрен`);
+    act(() => approveApplication({ ...app, tariffs }, parkId), `${app.fullName}: одобрен`);
   };
   const reject = (why: string) => {
     if (!window.confirm(`Отклонить заявку? Водитель увидит причину: «${why}»`)) return;
@@ -1084,6 +1079,17 @@ const ApplicationView: React.FC<{ app: DriverApplication; onDone: (message: stri
         </div>
       </div>
 
+      {pending && parks.length > 0 && (
+        <div>
+          <div className="text-sm font-bold mb-1">Таксопарк</div>
+          <select className={input} value={parkId} onChange={(e) => setParkId(e.target.value)}>
+            <option value="">Без таксопарка</option>
+            {parks.filter((p) => p.active).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+          {invitedBy && <div className="text-xs text-emerald-700 mt-1">Этот номер добавил таксопарк «{parks.find((p) => p.id === invitedBy)?.name}».</div>}
+        </div>
+      )}
+
       {app.status === 'rejected' && app.rejectReason && <div className="text-sm text-red-700">Причина отказа: {app.rejectReason}</div>}
       {err && <div className="p-3 rounded-xl bg-red-50 text-red-800 text-sm">{err}</div>}
       {pending && (
@@ -1119,7 +1125,7 @@ const ApplicationView: React.FC<{ app: DriverApplication; onDone: (message: stri
 };
 
 // ------------------------------------------------------------------ drivers + debts
-const DriversTab: React.FC<{ drivers: DriverRow[]; cfg: AppConfig; taxPeriods: TaxPeriod[] }> = ({ drivers, cfg, taxPeriods }) => {
+const DriversTab: React.FC<{ drivers: DriverRow[]; cfg: AppConfig; taxPeriods: TaxPeriod[]; parks: Park[] }> = ({ drivers, cfg, taxPeriods, parks }) => {
   const [bal, setBal] = useState<Record<string, DriverBalance>>({});
   const [pay, setPay] = useState<DriverRow | null>(null);
   const [amount, setAmount] = useState('');
@@ -1167,7 +1173,7 @@ const DriversTab: React.FC<{ drivers: DriverRow[]; cfg: AppConfig; taxPeriods: T
                     {d.blocked ? '● заблокирован' : car ? (car.busy ? '● на заказе' : '● на линии') : '● не в сети'}
                   </div>
                   <div className="text-xs text-neutral-500">{d.car} • {d.plate}</div>
-                  <div className="text-xs text-neutral-500">поездок {b ? b.trips : '…'} • отмен {b ? b.cancelled : '…'}{b && b.taxSom > 0 ? ` • налог ${som(b.taxSom)}` : ''}</div>
+                  <div className="text-xs text-neutral-500">поездок {b ? b.trips : '…'} • отмен {b ? b.cancelled : '…'}{b && b.taxSom > 0 ? ` • налог ${som(b.taxSom)}` : ''}{b && b.parkSom > 0 ? ` • доля парка ${som(b.parkSom)}` : ''}</div>
                 </div>
                 <div className="text-right">
                   <div className="text-xs text-neutral-500">Долг</div>
@@ -1175,6 +1181,26 @@ const DriversTab: React.FC<{ drivers: DriverRow[]; cfg: AppConfig; taxPeriods: T
                   {limitHit && <div className="text-xs text-red-700">выше лимита — на линию нельзя</div>}
                 </div>
               </div>
+              {parks.length > 0 && (
+                <label className="flex items-center gap-2 mt-2 text-xs text-neutral-500">
+                  Таксопарк
+                  <select
+                    className={`${input} !py-1`}
+                    value={d.parkId}
+                    disabled={!b}
+                    onChange={(e) => {
+                      const to = parks.find((p) => p.id === e.target.value);
+                      if (!window.confirm(to ? `Перевести водителя ${d.name} в «${to.name}»?` : `Убрать водителя ${d.name} из таксопарка?`)) return;
+                      setDriverPark(d.uid, e.target.value, b?.parkOpenSom || 0)
+                        .then(() => { setMsg('Таксопарк водителя изменён'); fetchDriverBalance(d.uid, cfg, taxPeriods).then((nb) => setBal((p) => ({ ...p, [d.uid]: nb }))); })
+                        .catch((err) => setMsg(err.message));
+                    }}
+                  >
+                    <option value="">Без таксопарка</option>
+                    {parks.filter((p) => p.active || p.id === d.parkId).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                  </select>
+                </label>
+              )}
               <div className="flex flex-wrap gap-2 mt-3">
                 {b && b.debtSom > 0 && <button className={btnDark} onClick={() => { setPay(d); setAmount(String(b.debtSom)); }}>Принять оплату</button>}
                 <button className={btn} onClick={() => setTariffsFor(d)}>Тарифы</button>

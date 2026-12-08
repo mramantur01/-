@@ -22,6 +22,7 @@ import {
 } from 'firebase/firestore';
 import { db } from '../firebase';
 import { demoNews, demoSos, demoActiveRides, demoApplications, demoBalance, demoCars, demoDrivers, demoOn, demoRides, demoTickets, isDemoId, refuseDemo } from './demo';
+import { fetchParkPeriods, spansOf, type ParkSpan } from './parkService';
 
 /** Adds the sample rows while examples are switched on (see demo.ts). */
 const withDemo = <T>(rows: T[], samples: () => T[]): T[] => (demoOn() ? [...rows, ...samples()] : rows);
@@ -211,7 +212,7 @@ export async function fetchPhotos(uid: string): Promise<Record<string, string>> 
 }
 
 /** Same as the app: role "driver", face photo for passengers, application approved. */
-export async function approveApplication(a: DriverApplication): Promise<void> {
+export async function approveApplication(a: DriverApplication, parkId = ''): Promise<void> {
   refuseDemo(a.uid);
   const batch = writeBatch(db);
   try {
@@ -223,7 +224,12 @@ export async function approveApplication(a: DriverApplication): Promise<void> {
   } catch {
     /* no face photo: approve anyway */
   }
+  // Park history of an earlier approval is kept: it is part of the driver's debt.
+  const spans = spansOf((await getDoc(doc(db, 'roles', a.uid))).data()).map((s) => (s.to === 0 ? { ...s, to: Date.now() } : s));
+  if (parkId) spans.push({ park: parkId, from: Date.now(), to: 0 });
   batch.set(doc(db, 'roles', a.uid), {
+    ...(parkId ? { parkId } : {}),
+    ...(spans.length ? { parkSpans: spans } : {}),
     role: 'driver',
     name: a.fullName,
     car: a.car,
@@ -255,7 +261,22 @@ export interface DriverRow {
   payPhone: string;
   tariffs: string[];
   blocked: boolean;
+  /** Taxi park the driver is in now, or empty. */
+  parkId: string;
+  parkSpans: ParkSpan[];
 }
+
+export const driverFromDoc = (uid: string, x: any): DriverRow => ({
+  uid,
+  name: x.name || '',
+  car: x.car || '',
+  plate: x.plate || '',
+  payPhone: x.payPhone || '',
+  tariffs: Array.isArray(x.tariffs) ? x.tariffs : [],
+  blocked: x.role === 'driver_blocked',
+  parkId: x.parkId || '',
+  parkSpans: spansOf(x)
+});
 
 export function watchDrivers(onData: (d: DriverRow[]) => void, onError: (e: Error) => void) {
   const q = query(collection(db, 'roles'), where('role', 'in', ['driver', 'driver_blocked']), limit(300));
@@ -264,18 +285,7 @@ export function watchDrivers(onData: (d: DriverRow[]) => void, onError: (e: Erro
     (s) =>
       onData(
         withDemo(
-        s.docs.map((d) => {
-          const x = d.data();
-          return {
-            uid: d.id,
-            name: x.name || '',
-            car: x.car || '',
-            plate: x.plate || '',
-            payPhone: x.payPhone || '',
-            tariffs: Array.isArray(x.tariffs) ? x.tariffs : [],
-            blocked: x.role === 'driver_blocked'
-          };
-        }),
+        s.docs.map((d) => driverFromDoc(d.id, d.data())),
         demoDrivers)
       ),
     onError
@@ -295,6 +305,10 @@ export interface DriverBalance {
   bonusSom: number;
   paidSom: number;
   taxSom: number;
+  /** Taxi park share, all time. */
+  parkSom: number;
+  /** The part of it that belongs to the park the driver is in now. */
+  parkOpenSom: number;
   debtSom: number;
   cancelled: number;
 }
@@ -415,10 +429,14 @@ export async function fetchDriverBalance(uid: string, cfg: AppConfig, taxPeriods
   let cancelled = 0;
   const perDay: Record<string, number> = {};
   let trips = 0;
+  const parkPeriods = await fetchParkPeriods(spansOf((await getDoc(doc(db, 'roles', uid))).data()));
   const taxBase = taxPeriods.map(() => 0);
+  const parkBase = parkPeriods.map(() => 0);
   const addTaxBase = (millis: number, sum: number) => {
     const i = taxPeriods.findIndex((p) => covers(p, millis));
     if (i >= 0) taxBase[i] += sum;
+    const k = parkPeriods.findIndex((p) => covers(p, millis));
+    if (k >= 0) parkBase[k] += sum;
   };
   rides.docs.forEach((d) => {
     const r = d.data();
@@ -452,7 +470,9 @@ export async function fetchDriverBalance(uid: string, cfg: AppConfig, taxPeriods
     const part = taxParts(p, taxBase[i]);
     return sum + part.income + part.social;
   }, 0);
-  return { trips, commissionSom: commission, intercityCommissionSom: intercityCommission, cardPayoutSom: cardPayout, bonusSom: bonus, paidSom: paid, taxSom: tax, debtSom: commission + intercityCommission + tax - cardPayout - bonus - paid, cancelled };
+  const parkOf = (open: boolean | null) => parkPeriods.reduce((sum, p, i) => sum + (open === null || p.open === open ? taxParts(p, parkBase[i]).income : 0), 0);
+  const park = parkOf(null);
+  return { trips, commissionSom: commission, intercityCommissionSom: intercityCommission, cardPayoutSom: cardPayout, bonusSom: bonus, paidSom: paid, taxSom: tax, parkSom: park, parkOpenSom: parkOf(true), debtSom: commission + intercityCommission + tax + park - cardPayout - bonus - paid, cancelled };
 }
 
 export async function addDriverPayment(uid: string, amountSom: number): Promise<void> {
