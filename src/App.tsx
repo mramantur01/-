@@ -129,7 +129,10 @@ function loadStoredJson<T>(key: string, fallback: T): T {
 export default function App() {
   const [lang, setLang] = useState<Language>('ru');
   const [selectedCityId, setSelectedCityId] = useState<CityId>('bishkek');
-  const [appMode, setAppMode] = useState<'passenger' | 'driver' | 'dispatcher'>('passenger');
+  // ?panel=owner is the direct link to the owner panel (access is still checked by role).
+  const [appMode, setAppMode] = useState<'passenger' | 'driver' | 'dispatcher'>(() =>
+    new URLSearchParams(window.location.search).get('panel') === 'owner' ? 'dispatcher' : 'passenger'
+  );
   const [appBannerClosed, setAppBannerClosed] = useState<boolean>(() => {
     try { return localStorage.getItem('kg_app_banner_closed') === '1'; } catch { return false; }
   });
