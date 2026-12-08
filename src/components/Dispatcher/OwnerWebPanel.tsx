@@ -223,7 +223,10 @@ export const OwnerWebPanel: React.FC<Props> = ({ authUser, onGoogleLogin, onExit
         ))}
       </nav>
 
-      {tab === 'live' && <LiveTab rides={active} dispatcherUid={authUser.uid} cfg={cfg} />}
+      {tab === 'live' && (
+        <LiveTab rides={active} dispatcherUid={authUser.uid} cfg={cfg} isAdmin={isAdmin} driverCount={drivers.length}
+          pendingApps={pendingApps} openTickets={openTickets} onTab={setTab} />
+      )}
       {tab === 'stats' && <StatsTab cfg={cfg} taxPeriods={taxPeriods} />}
       {tab === 'apps' && isAdmin && <AppsTab apps={apps} />}
       {tab === 'drivers' && isAdmin && <DriversTab drivers={drivers} cfg={cfg} taxPeriods={taxPeriods} />}
@@ -242,70 +245,212 @@ const Gate: React.FC<{ title: string; onExit: () => void; children?: React.React
 );
 
 // ------------------------------------------------------------------ live board + map + phone order
-const LiveTab: React.FC<{ rides: AppRide[]; dispatcherUid: string; cfg: AppConfig }> = ({ rides, dispatcherUid, cfg }) => {
+type Stage = 'all' | 'search' | 'coming' | 'trip' | 'later';
+const stageOf = (r: AppRide): Exclude<Stage, 'all'> =>
+  r.status === 'SEARCHING' ? 'search' : r.status === 'IN_PROGRESS' ? 'trip' : r.status === 'BOOKED' ? 'later' : 'coming';
+const STAGE_STEP = { search: 0, later: 0, coming: 1, trip: 2 };
+
+const LiveTab: React.FC<{
+  rides: AppRide[];
+  dispatcherUid: string;
+  cfg: AppConfig;
+  isAdmin: boolean;
+  driverCount: number;
+  pendingApps: number;
+  openTickets: number;
+  onTab: (t: Tab) => void;
+}> = ({ rides, dispatcherUid, cfg, isAdmin, driverCount, pendingApps, openTickets, onTab }) => {
   const [showPhone, setShowPhone] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
-  const searching = rides.filter((r) => r.status === 'SEARCHING');
-  const onWay = rides.filter((r) => ['ASSIGNED', 'ARRIVED', 'IN_PROGRESS'].includes(r.status));
-  const free = useCars().filter((c) => !c.busy);
+  const [city, setCity] = useState('');
+  const [stage, setStage] = useState<Stage>('all');
+  const [find, setFind] = useState('');
+  const [recent, setRecent] = useState<AppRide[]>([]);
+  const allCars = useCars();
   const now = Date.now();
-  // Orders still without a driver come first.
-  const ordered = [...rides].sort((a, b) => Number(b.status === 'SEARCHING') - Number(a.status === 'SEARCHING'));
+  const today = dayStart(now);
+  useEffect(() => watchRidesBetween(today - DAY, today + DAY, setRecent, () => setRecent([])), [today]);
+
+  const inCity = <T extends { city: string }>(x: T) => !city || x.city === city;
+  const cities = [...new Set([...rides, ...allCars, ...recent].map((x) => x.city).filter(Boolean))].sort();
+  const cars = allCars.filter(inCity);
+  const free = cars.filter((c) => !c.busy);
+  const q = find.trim().toLowerCase();
+  const shownCars = q ? cars.filter((c) => `${c.name} ${c.car} ${c.plate}`.toLowerCase().includes(q)) : cars;
+
+  const active = rides.filter(inCity);
+  // Orders still without a driver come first, the longest waiting on top.
+  const ordered = [...active].sort(
+    (a, b) => Number(stageOf(b) === 'search') - Number(stageOf(a) === 'search') || a.createdAt - b.createdAt
+  );
+  const count = (s: Stage) => active.filter((r) => stageOf(r) === s).length;
+  const shown = ordered.filter((r) => stage === 'all' || stageOf(r) === stage);
+  const lateOrders = active.filter((r) => r.status === 'SEARCHING' && !r.scheduledAt && now - r.createdAt >= 5 * 60_000);
+
+  const todays = recent.filter((r) => r.createdAt >= today && inCity(r));
+  // Yesterday up to the same time of day, so the comparison is fair.
+  const before = recent.filter((r) => r.createdAt >= today - DAY && r.createdAt < now - DAY && inCity(r)).length;
+  const done = todays.filter((r) => r.status === 'COMPLETED');
+  const sum = done.reduce((s, r) => s + r.priceSom, 0);
+  const noDriver = todays.filter((r) => r.status === 'CANCELLED' && !r.driverId).length;
+  const finished = done.length + todays.filter((r) => r.status === 'CANCELLED').length;
+  const diff = before ? Math.round(((todays.length - before) / before) * 100) : null;
+
+  const hours = Array.from({ length: new Date(now).getHours() + 1 }, (_, h) => todays.filter((r) => new Date(r.createdAt).getHours() === h).length);
+  const peak = Math.max(1, ...hours);
+
+  // Free cars nearest to the order that has waited longest.
+  const target = ordered.find((r) => r.status === 'SEARCHING' && r.pickupLat);
+  const nearest = free
+    .map((c) => ({ car: c, km: target ? kmBetween(target.pickupLat, target.pickupLng, c.lat, c.lng) : null }))
+    .sort((a, b) => (a.km ?? 0) - (b.km ?? 0));
+
+  const attention: [string, () => void][] = [
+    ...(lateOrders.length ? ([[`Ждут больше 5 минут: ${lateOrders.length}`, () => setStage('search')]] as [string, () => void][]) : []),
+    ...(isAdmin && pendingApps ? ([[`Заявки водителей: ${pendingApps}`, () => onTab('apps')]] as [string, () => void][]) : []),
+    ...(isAdmin && openTickets ? ([[`Обращения: ${openTickets}`, () => onTab('support')]] as [string, () => void][]) : [])
+  ];
+
   return (
     <div className="space-y-3">
-      <button className={`${btnDark} w-full !py-3 !text-base`} onClick={() => setShowPhone(true)}>+ Заказ по телефону</button>
-      {msg && <div className="p-3 rounded-xl bg-emerald-50 text-emerald-800 text-sm">{msg}</div>}
-      <div className="grid grid-cols-3 gap-3">
-        <Stat label="Ждут водителя" value={searching.length} warn={searching.some((r) => now - r.createdAt > 5 * 60_000)} />
-        <Stat label="В поездке" value={onWay.length} />
-        <Stat label="Свободные машины" value={free.length} />
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Chips items={[['', 'Все города'], ...cities.map((c) => [c, c] as [string, string])]} value={city} onChange={setCity} />
+        <button className={`${btnDark} !py-3 !px-5`} onClick={() => setShowPhone(true)}>+ Заказ по телефону</button>
       </div>
-      <div className="grid lg:grid-cols-[1.2fr_1fr] gap-4 items-start">
-        <RidesMap rides={rides} />
-        <div className="space-y-3">
-          {rides.length === 0 && <div className={`${card} text-sm text-neutral-500`}>Сейчас активных заказов нет.</div>}
-          {ordered.map((r) => {
-            const waitMin = Math.round((now - r.createdAt) / 60000);
-            const late = r.status === 'SEARCHING' && waitMin >= 5 && !r.scheduledAt;
-            const near = free.filter((c) => r.pickupLat && kmBetween(r.pickupLat, r.pickupLng, c.lat, c.lng) <= 3).length;
-            return (
-              <div key={r.id} className={`rounded-2xl border p-4 ${late ? 'border-red-300 bg-red-50' : 'border-neutral-200 bg-white'}`}>
-                <div className="flex justify-between gap-2">
-                  <div className={`font-bold ${late ? 'text-red-700' : ''}`}>
-                    {r.status === 'SEARCHING' && !r.scheduledAt ? `Ждёт ${waitMin} мин` : STATUS_RU[r.status] || r.status}
-                    {r.scheduledAt ? ` • на ${fmt(r.scheduledAt)}` : ''} • {r.tariffName}
+      {msg && <div className="p-3 rounded-xl bg-emerald-50 text-emerald-800 text-sm">{msg}</div>}
+
+      <div className={`grid grid-cols-2 sm:grid-cols-3 gap-2 ${isAdmin ? 'lg:grid-cols-6' : 'lg:grid-cols-4'}`}>
+        <Kpi label="Заказов сегодня" value={todays.length} note={diff === null ? '' : `${diff >= 0 ? '+' : ''}${diff}% ко вчера`} />
+        <Kpi label="Выполнено" value={done.length} note={finished ? `${Math.round((done.length / finished) * 100)}% закрытых` : ''} />
+        <Kpi label="Сумма поездок" value={som(sum)} note="сегодня" />
+        {isAdmin && <Kpi label="Ваша комиссия" value={som((sum * cfg.commissionPercent) / 100)} note={`примерно ${cfg.commissionPercent}%`} />}
+        <Kpi label="Без водителя" value={`${todays.length ? Math.round((noDriver / todays.length) * 100) : 0}%`} note={`заказов: ${noDriver}`} warn={noDriver > 0} />
+        <Kpi label="Машины на линии" value={cars.length} note={isAdmin && !city ? `из ${driverCount} водителей` : `свободны ${free.length}`} />
+      </div>
+
+      {attention.length > 0 && (
+        <div className="rounded-2xl bg-amber-50 border border-amber-200 p-3 flex flex-wrap items-center gap-2 text-sm text-amber-900">
+          <b>Требует внимания:</b>
+          {attention.map(([label, go]) => (
+            <button key={label} className="px-3 py-1 rounded-full bg-white border border-amber-300 font-semibold" onClick={go}>
+              {label} →
+            </button>
+          ))}
+        </div>
+      )}
+
+      <div className="grid lg:grid-cols-[1.35fr_1fr] gap-3 items-start">
+        <div className={card}>
+          <input className={`${input} mb-2`} placeholder="🔍 Найти машину: имя или номер" value={find} onChange={(e) => setFind(e.target.value)} />
+          <RidesMap rides={active} cars={shownCars} viewKey={`${city}|${q}`} />
+          <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs mt-2">
+            <span className="text-emerald-700">🚕 свободна: {shownCars.filter((c) => !c.busy).length}</span>
+            <span className="text-orange-700">🚕 на заказе: {shownCars.filter((c) => c.busy).length}</span>
+            <span className="text-red-700">● ждёт водителя: {count('search')}</span>
+            <span className="text-cyan-700">● заказ в работе: {count('coming') + count('trip')}</span>
+          </div>
+        </div>
+
+        <div className="space-y-2">
+          <Chips<Stage>
+            items={[
+              ['all', `Все ${active.length}`],
+              ['search', `Ищем ${count('search')}`],
+              ['coming', `Едет к клиенту ${count('coming')}`],
+              ['trip', `В поездке ${count('trip')}`],
+              ...(count('later') ? ([['later', `Предзаказы ${count('later')}`]] as [Stage, string][]) : [])
+            ]}
+            value={stage}
+            onChange={setStage}
+          />
+          <div className="space-y-2 lg:max-h-[520px] lg:overflow-y-auto lg:pr-1">
+            {shown.length === 0 && <div className={`${card} text-sm text-neutral-500`}>Здесь сейчас заказов нет.</div>}
+            {shown.map((r) => {
+              const waitMin = Math.round((now - r.createdAt) / 60000);
+              const late = lateOrders.includes(r);
+              const near = free.filter((c) => r.pickupLat && kmBetween(r.pickupLat, r.pickupLng, c.lat, c.lng) <= 3).length;
+              const step = STAGE_STEP[stageOf(r)];
+              return (
+                <div key={r.id} className={`rounded-2xl border p-3 ${late ? 'border-red-300 bg-red-50' : 'border-neutral-200 bg-white'}`}>
+                  <div className="flex justify-between gap-2">
+                    <div className={`font-bold ${late ? 'text-red-700' : ''}`}>
+                      {r.status === 'SEARCHING' && !r.scheduledAt ? `Ждёт ${waitMin} мин` : STATUS_RU[r.status] || r.status}
+                      {r.scheduledAt ? ` • на ${fmt(r.scheduledAt)}` : ''}
+                    </div>
+                    <div className="font-black whitespace-nowrap">{som(r.priceSom)}</div>
                   </div>
-                  <div className="font-black whitespace-nowrap">{som(r.priceSom)}</div>
+                  <div className="text-sm mt-1">{r.pickupAddress} → {r.dropoffAddress}</div>
+                  <div className="text-xs mt-1 text-neutral-600">
+                    {r.tariffName} • {r.paymentMethod} • {r.city} • {r.passengerName}
+                    {r.driverName ? ` • водитель ${r.driverName} ${r.driverCar} ${r.driverPlate}` : ''}
+                  </div>
+                  {r.comment && <div className="text-xs text-amber-700 mt-1">{r.comment.replace(/ • PIN \d{4}/, '')}</div>}
+                  <div className="flex gap-1 mt-2" aria-hidden="true">
+                    {[1, 2, 3].map((i) => <span key={i} className={`h-1 flex-1 rounded ${i <= step + (step === 2 ? 1 : 0) ? 'bg-teal-500' : 'bg-neutral-200'}`} />)}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 mt-2">
+                    {r.passengerPhone && <a className={btnDark} href={telHref(r.passengerPhone)}>Позвонить</a>}
+                    {r.passengerPhone && <a className={btn} href={waHref(r.passengerPhone)} target="_blank" rel="noreferrer">WhatsApp</a>}
+                    {r.status === 'SEARCHING' && <span className="text-xs text-neutral-600">Свободных рядом (3 км): <b>{near}</b></span>}
+                    {r.passengerId === dispatcherUid && ['SEARCHING', 'BOOKED', 'ASSIGNED', 'ARRIVED'].includes(r.status) && (
+                      <button
+                        className={btnRed}
+                        onClick={async () => {
+                          try { await cancelOwnRide(r.id, 'Отменил диспетчер'); setMsg('Заказ отменён'); } catch (e: any) { setMsg(e.message); }
+                        }}
+                      >
+                        Отменить
+                      </button>
+                    )}
+                  </div>
                 </div>
-                <div className="text-sm mt-1">{r.pickupAddress}</div>
-                <div className="text-sm text-neutral-500">→ {r.dropoffAddress}</div>
-                <div className="text-xs mt-1 text-neutral-600">
-                  {r.city} • {r.passengerName}
-                  {r.driverName ? ` • водитель ${r.driverName} ${r.driverCar} ${r.driverPlate}` : ''}
-                </div>
-                {r.comment && <div className="text-xs text-amber-700 mt-1">{r.comment.replace(/ • PIN \d{4}/, '')}</div>}
-                <div className="flex flex-wrap items-center gap-2 mt-2">
-                  {r.passengerPhone && <a className={btnDark} href={telHref(r.passengerPhone)}>Позвонить пассажиру</a>}
-                  {r.status === 'SEARCHING' && <span className="text-sm text-neutral-600">Свободных рядом (3 км): <b>{near}</b></span>}
-                  {r.passengerId === dispatcherUid && ['SEARCHING', 'BOOKED', 'ASSIGNED', 'ARRIVED'].includes(r.status) && (
-                    <button
-                      className={btnRed}
-                      onClick={async () => {
-                        try { await cancelOwnRide(r.id, 'Отменил диспетчер'); setMsg('Заказ отменён'); } catch (e: any) { setMsg(e.message); }
-                      }}
-                    >
-                      Отменить
-                    </button>
-                  )}
-                </div>
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
           <p className="text-xs text-neutral-500">
             Красным — заказ ждёт водителя больше 5 минут. Отменить можно заказы, созданные по телефону; заказ пассажира отменяет сам пассажир.
           </p>
         </div>
       </div>
+
+      <div className="grid md:grid-cols-3 gap-3 items-start">
+        <div className={card}>
+          <div className="text-sm font-bold mb-3">Заказы по часам сегодня</div>
+          <div className="flex items-end gap-px h-28">
+            {hours.map((n, h) => (
+              <span key={h} title={`${h}:00 — ${n}`} className="flex-1 bg-teal-500 rounded-t" style={{ height: `${(n / peak) * 100}%` }} />
+            ))}
+          </div>
+          <div className="flex justify-between text-xs text-neutral-500 mt-1"><span>00:00</span><span>сейчас</span></div>
+          <div className="text-xs text-neutral-500 mt-1">Больше всего за час: {Math.max(0, ...hours)}</div>
+        </div>
+        <div className={card}>
+          <div className="text-sm font-bold mb-1">Свободные водители: {free.length}</div>
+          {target && <div className="text-xs text-neutral-500 mb-1">Ближайшие к заказу «{target.pickupAddress}»</div>}
+          {nearest.slice(0, 5).map(({ car, km }) => (
+            <div key={car.id} className="flex justify-between gap-2 text-sm py-1.5 border-t border-neutral-100">
+              <span>{car.name} <span className="text-neutral-500">{car.car} {car.plate}</span></span>
+              {km !== null && <span className="text-neutral-500 whitespace-nowrap">{km.toFixed(1)} км</span>}
+            </div>
+          ))}
+          {nearest.length > 5 && <div className="text-xs text-neutral-500 pt-1">Ещё {nearest.length - 5}</div>}
+          {nearest.length === 0 && <div className="text-sm text-neutral-500">Свободных машин сейчас нет.</div>}
+        </div>
+        <div className={card}>
+          <div className="text-sm font-bold mb-1">Последние заказы</div>
+          {todays.slice(0, 6).map((r) => (
+            <div key={r.id} className="flex justify-between gap-2 text-sm py-1.5 border-t border-neutral-100">
+              <span>
+                <span className={r.status === 'CANCELLED' ? 'text-red-700' : ''}>{STATUS_RU[r.status] || r.status}</span>{' '}
+                <span className="text-neutral-500">{som(r.priceSom)}</span>
+              </span>
+              <span className="text-neutral-500 whitespace-nowrap">{ago(r.createdAt)}</span>
+            </div>
+          ))}
+          {todays.length === 0 && <div className="text-sm text-neutral-500">Сегодня заказов ещё не было.</div>}
+        </div>
+      </div>
+
       {showPhone && (
         <PhoneOrderDialog
           dispatcherUid={dispatcherUid}
@@ -318,6 +463,14 @@ const LiveTab: React.FC<{ rides: AppRide[]; dispatcherUid: string; cfg: AppConfi
   );
 };
 
+const Kpi: React.FC<{ label: string; value: React.ReactNode; note: string; warn?: boolean }> = ({ label, value, note, warn }) => (
+  <div className={`rounded-2xl p-3 border ${warn ? 'bg-red-50 border-red-200 text-red-800' : 'bg-white border-neutral-200'}`}>
+    <div className="text-xs text-neutral-500">{label}</div>
+    <div className="text-xl font-black whitespace-nowrap">{value}</div>
+    <div className="text-xs text-neutral-500 min-h-4">{note}</div>
+  </div>
+);
+
 const Stat: React.FC<{ label: string; value: React.ReactNode; warn?: boolean }> = ({ label, value, warn }) => (
   <div className={`rounded-2xl p-3 ${warn ? 'bg-red-50 text-red-800' : 'bg-white border border-neutral-200'}`}>
     <div className="text-xs text-neutral-500">{label}</div>
@@ -325,23 +478,18 @@ const Stat: React.FC<{ label: string; value: React.ReactNode; warn?: boolean }> 
   </div>
 );
 
-/** Map of active orders and of every car on the line. */
-const RidesMap: React.FC<{ rides: AppRide[] }> = ({ rides }) => {
-  const [allCars, setAllCars] = useState<DriverLocation[]>([]);
-  const [tick, setTick] = useState(Date.now());
-  useEffect(() => watchDriverLocations(setAllCars), []);
-  useEffect(() => { const t = setInterval(() => setTick(Date.now()), 30_000); return () => clearInterval(t); }, []);
-  const cars = allCars.filter((c) => Math.max(tick, Date.now()) - c.updatedAt < STALE_AFTER_MS);
-  const byCity = Object.entries(cars.reduce<Record<string, number>>((m, c) => ({ ...m, [c.city]: (m[c.city] || 0) + 1 }), {})).sort((a, b) => b[1] - a[1]);
+/** Map of active orders and of the cars on the line. It moves only when the city or the search changes. */
+const RidesMap: React.FC<{ rides: AppRide[]; cars: DriverLocation[]; viewKey: string }> = ({ rides, cars, viewKey }) => {
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<L.Map | null>(null);
   const layer = useRef<L.LayerGroup | null>(null);
+  const fitted = useRef<string | null>(null);
   useEffect(() => {
     if (!el.current || map.current) return;
     map.current = L.map(el.current, { zoomControl: true }).setView([42.8746, 74.6122], 12);
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap' }).addTo(map.current);
     layer.current = L.layerGroup().addTo(map.current);
-    return () => { map.current?.remove(); map.current = null; };
+    return () => { map.current?.remove(); map.current = null; fitted.current = null; };
   }, []);
   useEffect(() => {
     if (!layer.current || !map.current) return;
@@ -359,22 +507,18 @@ const RidesMap: React.FC<{ rides: AppRide[] }> = ({ rides }) => {
     cars.forEach((c) => {
       const color = c.busy ? '#e65100' : '#05944f';
       L.marker([c.lat, c.lng], {
-        icon: L.divIcon({ className: '', html: `<div style="font-size:20px;border:3px solid ${color};border-radius:50%;background:#fff;width:30px;height:30px;line-height:24px;text-align:center">🚕</div>`, iconSize: [30, 30], iconAnchor: [15, 15] })
+        icon: L.divIcon({ className: '', html: `<div style="font-size:16px;border:3px solid ${color};border-radius:50%;background:#fff;width:26px;height:26px;line-height:20px;text-align:center">🚕</div>`, iconSize: [26, 26], iconAnchor: [13, 13] })
       })
         .bindTooltip(tooltipText(`${c.busy ? 'На заказе' : 'Свободен'}: ${c.name} ${c.car} ${c.plate}`))
         .addTo(layer.current!);
       pts.push([c.lat, c.lng]);
     });
-    if (pts.length > 0) map.current.fitBounds(L.latLngBounds(pts).pad(0.3), { maxZoom: 14 });
-  }, [rides, allCars, tick]);
-  return (
-    <div className={card}>
-      <div className="text-sm font-bold mb-1">Машины на линии: {cars.length} (свободны {cars.filter((c) => !c.busy).length}, на заказе {cars.filter((c) => c.busy).length})</div>
-      {byCity.length > 0 && <div className="text-xs text-neutral-600 mb-1">{byCity.map(([n, k]) => `${n}: ${k}`).join(' • ')}</div>}
-      <div className="text-xs mb-2"><span className="text-red-700">● ищут водителя</span> <span className="text-cyan-700">● заказ в работе</span> <span className="text-emerald-700">🚕 свободная машина</span> <span className="text-orange-700">🚕 на заказе</span></div>
-      <div ref={el} style={{ height: 380, borderRadius: 12 }} />
-    </div>
-  );
+    if (pts.length > 0 && fitted.current !== viewKey) {
+      map.current.fitBounds(L.latLngBounds(pts).pad(0.2), { maxZoom: 14 });
+      fitted.current = viewKey;
+    }
+  }, [rides, cars, viewKey]);
+  return <div ref={el} style={{ height: 460, borderRadius: 12 }} className="relative z-0" />;
 };
 
 const PhoneOrderDialog: React.FC<{ dispatcherUid: string; cfg: AppConfig; onClose: () => void; onDone: (m: string) => void }> = ({

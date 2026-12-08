@@ -55,19 +55,29 @@ const ride = (i: number, status: string, createdAt: number, extra: Record<string
 });
 
 export const demoRides = (from: number, end: number) =>
-  Array.from({ length: 220 }, (_, i) => {
+  Array.from({ length: 1500 }, (_, i) => {
     const none = i % 8 === 0;
     const cancelled = !none && i % 13 === 0;
-    return ride(i, none || cancelled ? 'CANCELLED' : 'COMPLETED', Date.now() - i * 9.7 * HOUR - HOUR, {
+    return ride(i, none || cancelled ? 'CANCELLED' : 'COMPLETED', Date.now() - i * 0.6 * HOUR - 0.1 * HOUR, {
       cancelReason: none ? 'Долго искали машину' : cancelled ? 'Передумал' : '',
       ...(none ? { driverId: null, driverName: '' } : {})
     });
   }).filter((r) => r.createdAt >= from && r.createdAt < end);
 
-export const demoActiveRides = () => [
-  ride(901, 'SEARCHING', Date.now() - 7 * 60_000, { driverId: null, driverName: '' }),
-  ride(902, 'IN_PROGRESS', Date.now() - 20 * 60_000)
-];
+const PLACES = [['Площадь Ала-Тоо', 'ТРЦ Asia Mall'], ['ЦУМ «Айчүрөк»', 'мкр. Джал'], ['Ошский рынок', 'пр. Чуй, 155'],
+  ['Южные ворота', 'Аэропорт «Манас»'], ['мкр. Асанбай', 'Западный автовокзал'], ['Филармония', 'Орто-Сайский рынок']];
+
+/** Orders at every stage, so the board shows how a busy day looks. */
+export const demoActiveRides = () =>
+  ['SEARCHING', 'SEARCHING', 'SEARCHING', 'ASSIGNED', 'ASSIGNED', 'ARRIVED', 'IN_PROGRESS', 'IN_PROGRESS', 'IN_PROGRESS', 'IN_PROGRESS'].map((status, i) =>
+    ride(901 + i, status, Date.now() - [8, 3, 1, 6, 9, 11, 14, 20, 26, 33][i] * 60_000, {
+      city: 'Бишкек',
+      pickupAddress: `${PLACES[i % 6][0]} (пример)`,
+      dropoffAddress: PLACES[i % 6][1],
+      pickupLat: 42.84 + ((i * 5) % 9) * 0.007,
+      pickupLng: 74.55 + ((i * 4) % 11) * 0.009,
+      ...(status === 'SEARCHING' ? { driverId: null, driverName: '', driverCar: '', driverPlate: '' } : {})
+    }));
 
 /** Thirty of the sample drivers are on the line, spread over Bishkek. */
 export const demoCars = () =>
@@ -80,7 +90,7 @@ export const demoCars = () =>
     car: car(i),
     plate: plate(i),
     busy: i % 4 === 1,
-    updatedAt: Date.now()
+    updatedAt: Date.now() + 365 * 24 * HOUR
   }));
 
 export const demoDrivers = () =>
