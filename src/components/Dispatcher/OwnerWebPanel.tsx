@@ -21,6 +21,10 @@ import {
   SupportTicket,
   SosAlert,
   watchSos,
+  Announcement,
+  watchNews,
+  sendNews,
+  deleteNews,
   fetchSosPeople,
   resolveSos,
   addDriverPayment,
@@ -52,7 +56,7 @@ import {
   watchTickets
 } from '../../services/ownerService';
 
-type Tab = 'live' | 'apps' | 'drivers' | 'prices' | 'support' | 'stats' | 'sos' | 'money';
+type Tab = 'live' | 'apps' | 'drivers' | 'prices' | 'support' | 'stats' | 'sos' | 'money' | 'news';
 
 const STATUS_RU: Record<string, string> = {
   SEARCHING: 'Ищет водителя',
@@ -205,7 +209,7 @@ export const OwnerWebPanel: React.FC<Props> = ({ authUser, onGoogleLogin, onExit
         ] as [Tab, string, number][])
       : []),
     ['sos', 'SOS', sos.filter((a) => !a.resolved).length],
-    ...(isAdmin ? ([['money', 'Деньги', 0]] as [Tab, string, number][]) : [])
+    ...(isAdmin ? ([['money', 'Деньги', 0], ['news', 'Объявления', 0]] as [Tab, string, number][]) : [])
   ];
 
   return (
@@ -249,6 +253,7 @@ export const OwnerWebPanel: React.FC<Props> = ({ authUser, onGoogleLogin, onExit
       </nav>
 
       {tab === 'money' && isAdmin && <MoneyTab drivers={drivers} cfg={cfg} taxPeriods={taxPeriods} />}
+      {tab === 'news' && isAdmin && <NewsTab staffUid={authUser.uid} drivers={drivers.length} />}
       {tab === 'sos' && <SosTab alerts={sos} staffUid={authUser.uid} />}
       {tab === 'live' && (
         <LiveTab rides={active} dispatcherUid={authUser.uid} cfg={cfg} isAdmin={isAdmin} driverCount={drivers.length}
@@ -1905,6 +1910,70 @@ const MoneyTab: React.FC<{ drivers: DriverRow[]; cfg: AppConfig; taxPeriods: Tax
       </div>
       <p className="text-xs text-neutral-500">
         Комиссия посчитана по нынешней ставке и без межгородних мест; долг водителя учитывает всё. Даты отдельных оплат база пока не хранит.
+      </p>
+    </div>
+  );
+};
+
+// ------------------------------------------------------------------ announcements
+const AUDIENCE: Record<Announcement['audience'], string> = { drivers: 'Водителям', passengers: 'Пассажирам', all: 'Всем' };
+
+const NewsTab: React.FC<{ staffUid: string; drivers: number }> = ({ staffUid, drivers }) => {
+  const [news, setNews] = useState<Announcement[]>([]);
+  const [audience, setAudience] = useState<Announcement['audience']>('drivers');
+  const [city, setCity] = useState('');
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const explain = (e: any) => setErr(e.code === 'permission-denied' ? 'Не получилось: правила базы для объявлений ещё не опубликованы.' : e.message);
+  useEffect(() => watchNews(setNews, explain), []);
+
+  const send = async () => {
+    if (!window.confirm(`Отправить объявление (${AUDIENCE[audience].toLowerCase()}, ${city || 'все города'})?`)) return;
+    setBusy(true);
+    setErr(null);
+    setMsg(null);
+    try { await sendNews(audience, city, text, staffUid); setText(''); setMsg('Объявление отправлено'); } catch (e: any) { explain(e); }
+    setBusy(false);
+  };
+
+  return (
+    <div className="space-y-3">
+      <div className={`${card} space-y-3`}>
+        <Chips<Announcement['audience']> items={[['drivers', 'Водителям'], ['passengers', 'Пассажирам'], ['all', 'Всем']]} value={audience} onChange={setAudience} />
+        <select className={`${input} !w-auto`} value={city} onChange={(e) => setCity(e.target.value)}>
+          <option value="">Все города</option>
+          {CITIES.map((c) => <option key={c.name.ru} value={c.name.ru}>{c.name.ru}</option>)}
+        </select>
+        <textarea className={input} rows={4} maxLength={500} placeholder="Например: с понедельника новые цены. Хороших поездок!" value={text} onChange={(e) => setText(e.target.value)} />
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs text-neutral-500">{text.length} из 500{audience === 'drivers' && !city ? ` • водителей: ${drivers}` : ''}</span>
+          <button className={btnDark} disabled={busy || !text.trim()} onClick={send}>Отправить</button>
+        </div>
+        {msg && <div className="text-sm text-emerald-800">{msg}</div>}
+        {err && <div className="p-3 rounded-xl bg-red-50 text-red-800 text-sm">{err}</div>}
+      </div>
+      <div className={card}>
+        <div className="text-sm font-bold mb-1">Отправленные</div>
+        {news.length === 0 && <div className="text-sm text-neutral-500">Объявлений ещё не было.</div>}
+        {news.map((n) => (
+          <div key={n.id} className="flex justify-between gap-3 py-2 border-t border-neutral-100 text-sm">
+            <div>
+              <div className="whitespace-pre-wrap">{n.text}</div>
+              <div className="text-xs text-neutral-500">{AUDIENCE[n.audience]} • {n.city || 'все города'} • {fmt(n.createdAt)}</div>
+            </div>
+            <button
+              className={`${btnRed} !py-1 self-start`}
+              onClick={() => { if (window.confirm('Убрать это объявление?')) deleteNews(n.id).catch(explain); }}
+            >
+              Убрать
+            </button>
+          </div>
+        ))}
+      </div>
+      <p className="text-xs text-neutral-500">
+        Человек увидит объявление, когда откроет приложение (нужен вход в аккаунт и новая версия). Старше 7 дней не показывается. Если приложение закрыто, уведомление не придёт.
       </p>
     </div>
   );

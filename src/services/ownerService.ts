@@ -6,6 +6,7 @@ import {
   collection,
   doc,
   getDoc,
+  deleteDoc,
   getDocs,
   onSnapshot,
   orderBy,
@@ -20,7 +21,7 @@ import {
   Timestamp
 } from 'firebase/firestore';
 import { db } from '../firebase';
-import { demoSos, demoActiveRides, demoApplications, demoBalance, demoCars, demoDrivers, demoOn, demoRides, demoTickets, isDemoId, refuseDemo } from './demo';
+import { demoNews, demoSos, demoActiveRides, demoApplications, demoBalance, demoCars, demoDrivers, demoOn, demoRides, demoTickets, isDemoId, refuseDemo } from './demo';
 
 /** Adds the sample rows while examples are switched on (see demo.ts). */
 const withDemo = <T>(rows: T[], samples: () => T[]): T[] => (demoOn() ? [...rows, ...samples()] : rows);
@@ -677,6 +678,41 @@ export async function fetchSosPeople(a: SosAlert): Promise<{ name: string; phone
 export async function resolveSos(id: string, staffUid: string): Promise<void> {
   refuseDemo(id);
   await updateDoc(doc(db, 'sos_alerts', id), { resolved: true, resolvedBy: staffUid, resolvedAt: serverTimestamp() });
+}
+
+// ---------- announcements ----------
+export interface Announcement {
+  id: string;
+  audience: 'drivers' | 'passengers' | 'all';
+  city: string;
+  text: string;
+  createdAt: number;
+}
+
+export function watchNews(onData: (n: Announcement[]) => void, onError: (e: Error) => void) {
+  const q = query(collection(db, 'announcements'), orderBy('createdAt', 'desc'), limit(20));
+  return onSnapshot(
+    q,
+    (s) =>
+      onData(
+        withDemo<Announcement>(
+          s.docs.map((d) => {
+            const x = d.data();
+            return { id: d.id, audience: x.audience || 'all', city: x.city || '', text: x.text || '', createdAt: ms(x.createdAt) || Date.now() };
+          }),
+          demoNews)
+      ),
+    onError
+  );
+}
+
+export async function sendNews(audience: Announcement['audience'], city: string, text: string, staffUid: string): Promise<void> {
+  await setDoc(doc(collection(db, 'announcements')), { audience, city, text: text.trim().slice(0, 500), createdBy: staffUid, createdAt: serverTimestamp() });
+}
+
+export async function deleteNews(id: string): Promise<void> {
+  refuseDemo(id);
+  await deleteDoc(doc(db, 'announcements', id));
 }
 
 // ---------- support ----------
