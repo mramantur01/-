@@ -1372,7 +1372,7 @@ const DriversTab: React.FC<{ drivers: DriverRow[]; cfg: AppConfig; taxPeriods: T
             <div className="max-h-80 overflow-y-auto">
               {history.list?.map((t, i) => (
                 <div key={i} className="flex justify-between gap-2 py-2 border-t border-neutral-100 text-sm">
-                  <span>{fmt(t.createdAt)}{t.amountSom < 0 ? ' • исправление' : ''}</span>
+                  <span>{fmt(t.createdAt)}{t.source === 'withdraw' ? ' • вывод на карту' : t.source === 'withdraw_back' ? ' • вернулось на счёт' : t.source === 'bank' ? ' • через банк' : t.amountSom < 0 ? ' • исправление' : ''}</span>
                   <b className={`whitespace-nowrap ${t.amountSom < 0 ? 'text-red-700' : 'text-emerald-700'}`}>{t.amountSom > 0 ? '+' : ''}{som(t.amountSom)}</b>
                 </div>
               ))}

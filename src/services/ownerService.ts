@@ -533,7 +533,8 @@ export async function fetchDriverBalance(uid: string, cfg: AppConfig, taxPeriods
     const price = Number(r.priceSom) || 0;
     addTaxBase(r.createdAt?.toMillis?.() || 0, price);
     const net = driverNet(price, rateAt(cfg, r.createdAt?.toMillis?.() || Date.now()));
-    if (r.paymentMethod === 'CARD') cardPayout += net;
+    // Counted for the driver only once the bank confirmed the money (the server writes paidOnline).
+    if (r.paidOnline === true) cardPayout += net;
     else commission += price - net;
     const day = r.createdAt?.toDate ? r.createdAt.toDate().toDateString() : '';
     perDay[day] = (perDay[day] || 0) + 1;
@@ -554,7 +555,8 @@ export async function fetchDriverBalance(uid: string, cfg: AppConfig, taxPeriods
     if (ridesFrom === 'park_rides') return null;
     throw e;
   });
-  const paid = Number(paidSnap?.data()?.paidSom) || 0;
+  // Money the driver has taken out to a card (written by the server) lowers the account.
+  const paid = (Number(paidSnap?.data()?.paidSom) || 0) - (Number(paidSnap?.data()?.withdrawnSom) || 0);
   const bonus = bonusDays * cfg.goalBonusSom;
   const tax = taxPeriods.reduce((sum, p, i) => {
     const part = taxParts(p, taxBase[i]);
@@ -587,12 +589,12 @@ export async function fetchAccountNumber(uid: string): Promise<string> {
   return String(snap.data()?.number || '');
 }
 
-export interface Topup { amountSom: number; createdAt: number }
+export interface Topup { amountSom: number; createdAt: number; source?: string }
 
 export async function fetchTopups(uid: string): Promise<Topup[]> {
   if (isDemoId(uid)) return [];
   const snap = await getDocs(query(collection(db, 'driver_balances', uid, 'topups'), orderBy('createdAt', 'desc'), limit(100)));
-  return snap.docs.map((d) => ({ amountSom: Number(d.data().amountSom) || 0, createdAt: d.data().createdAt?.toMillis?.() || 0 }));
+  return snap.docs.map((d) => ({ amountSom: Number(d.data().amountSom) || 0, createdAt: d.data().createdAt?.toMillis?.() || 0, source: d.data().source }));
 }
 
 // ---------- prices and settings (config/app) ----------
