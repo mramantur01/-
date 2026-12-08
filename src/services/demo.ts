@@ -115,15 +115,21 @@ export const demoDrivers = () =>
     blocked: i % 33 === 32,
     parkId: parkOfDriver(i),
     parkSpans: parkOfDriver(i) ? [{ park: parkOfDriver(i), from: 0, to: 0 }] : [],
-    taxiLicenseUntil: i % 3 === 0 ? '' : i % 17 === 1 ? '01.12.2026' : '15.09.2027'
+    taxiLicenseUntil: i % 3 === 0 ? '' : i % 17 === 1 ? '01.12.2026' : '15.09.2027',
+    insuranceUntil: i % 4 === 0 ? '' : '20.06.2027',
+    inspectionUntil: i % 5 === 0 ? '' : '10.03.2027',
+    blockedByPark: '',
+    leaveAsked: i === 2
   }));
 
 /** The first 42 sample drivers are in one sample park, the next 18 in another. */
 const parkOfDriver = (i: number) => (i < 42 ? 'demo-park1' : i < 60 ? 'demo-park2' : '');
 
+/** Ticks tried on the sample parks; gone after the page is reloaded. */
+export const demoPerms: Record<string, Record<string, boolean>> = {};
 export const demoParks = () => [
-  { id: 'demo-park1', name: 'Ала-Тоо такси (пример)', maxPercent: 5, active: true, email: '' },
-  { id: 'demo-park2', name: 'Ош Парк (пример)', maxPercent: 4, active: true, email: '' }
+  { id: 'demo-park1', name: 'Ала-Тоо такси (пример)', maxPercent: 5, active: true, email: '', perms: { ...demoPerms['demo-park1'] } },
+  { id: 'demo-park2', name: 'Ош Парк (пример)', maxPercent: 4, active: true, email: '', perms: { ...demoPerms['demo-park2'] } }
 ];
 export const demoParkRates = (id: string) => [{ from: 0, percent: id === 'demo-park1' ? 3 : 2 }];
 export const demoParkBalance = (id: string) => ({ paidSom: id === 'demo-park1' ? 2000 : 0, carriedSom: 0 });

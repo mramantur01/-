@@ -8,21 +8,37 @@ import {
   DEFAULT_CONFIG,
   DriverBalance,
   DriverLocation,
+  APP_TARIFFS,
+  DocDate,
   DriverRow,
   SosAlert,
   STALE_AFTER_MS,
   TaxPeriod,
   driverFromDoc,
+  daysLeft,
   fetchDriverBalance,
+  parkSetBlocked,
   rideFromDoc,
+  setDocDate,
+  setDriverTariffs,
+  setLeaveAsked,
   watchConfig,
   watchTax
 } from '../../services/ownerService';
 import {
   PARK_LIMIT,
+  PARK_PERMS,
   Park,
   ParkBalance,
+  ParkNews,
+  ParkPerm,
   ParkRate,
+  deleteParkNews,
+  parkCan,
+  sendParkNews,
+  setDriverPark,
+  setParkPerm,
+  watchParkNews,
   addParkPayment,
   createPark,
   currentPercent,
@@ -43,6 +59,9 @@ const ACTIVE = ['SEARCHING', 'ASSIGNED', 'ARRIVED', 'IN_PROGRESS', 'BOOKED'];
 const STATUS: Record<string, string> = { ASSIGNED: 'едет к клиенту', ARRIVED: 'на месте', IN_PROGRESS: 'в поездке', BOOKED: 'предзаказ' };
 
 const todayStart = () => new Date().setHours(0, 0, 0, 0);
+
+const DOCS: [DocDate, string][] = [['insuranceUntil', 'страховка'], ['inspectionUntil', 'техосмотр'], ['taxiLicenseUntil', 'лицензия']];
+const NO_BALANCE: ParkBalance = { paidSom: 0, carriedSom: 0 };
 
 /** Money of every driver in the list, loaded again when `reload` changes. */
 const useBalances = (drivers: DriverRow[], cfg: AppConfig, taxPeriods: TaxPeriod[], ridesFrom: 'rides' | 'park_rides') => {
@@ -127,10 +146,88 @@ const ParkRow: React.FC<{
         <Kpi label="Вы выплатили" value={som(money.paidSom)} note="" />
         <Kpi label="Осталось отдать" value={som(owed)} note="" warn={owed > 0} />
       </div>
+      {drivers.filter((d) => d.parkId === park.id && d.leaveAsked).map((d) => (
+        <div key={d.uid} className="flex flex-wrap items-center justify-between gap-2 p-2 rounded-xl bg-amber-50 text-sm">
+          <span>Парк просит убрать водителя <b>{d.name}</b></span>
+          <span className="flex gap-2">
+            <button
+              className={`${btnRed} !py-1`}
+              disabled={!bal[d.uid]}
+              onClick={() => {
+                if (!window.confirm(`Убрать водителя ${d.name} из «${park.name}»?`)) return;
+                setDriverPark(d.uid, '', bal[d.uid]?.parkOpenSom || 0).then(() => onMessage(`${d.name} убран из парка`)).catch((e) => onMessage(e.message));
+              }}
+            >
+              Убрать
+            </button>
+            <button className={`${btn} !py-1`} onClick={() => setLeaveAsked(d.uid, false).catch((e) => onMessage(e.message))}>Оставить</button>
+          </span>
+        </div>
+      ))}
+      <PermList park={park} onError={onMessage} />
       <div className="flex flex-wrap gap-2">
         <button className={btnDark} onClick={pay}>Записать выплату</button>
         <button className={btn} onClick={onEdit}>Изменить</button>
         <button className={btn} onClick={onView}>Открыть страницу парка</button>
+      </div>
+    </div>
+  );
+};
+
+const PermList: React.FC<{ park: Park; onError: (m: string) => void }> = ({ park, onError }) => {
+  const [local, setLocal] = useState(park.perms);
+  useEffect(() => setLocal(park.perms), [JSON.stringify(park.perms)]);
+  const shown = { ...park, perms: local };
+  const set = (key: ParkPerm, on: boolean) => {
+    setLocal((p) => ({ ...p, [key]: on }));
+    setParkPerm(park.id, key, on).catch((e) => { setLocal(park.perms); onError(e.message); });
+  };
+  const count = PARK_PERMS.filter((p) => parkCan(shown, p.key)).length;
+  return (
+    <div className="border-t border-neutral-100 pt-2">
+      <div className="text-sm font-bold">Полномочия парка: {count}</div>
+      <div className="grid md:grid-cols-2 gap-x-6">
+        {PARK_PERMS.map((p) => {
+          const todo = 'todo' in p;
+          return (
+            <label key={p.key} className={`flex gap-2 items-start py-1.5 border-b border-neutral-100 text-sm ${todo ? 'text-neutral-400' : 'cursor-pointer'}`}>
+              <input type="checkbox" className="mt-0.5 w-4 h-4 shrink-0" disabled={todo} checked={!todo && parkCan(shown, p.key)} onChange={(e) => set(p.key, e.target.checked)} />
+              <span>{p.label}{'note' in p && <span className="block text-xs text-neutral-500">{p.note}</span>}</span>
+            </label>
+          );
+        })}
+      </div>
+    </div>
+  );
+};
+
+export const TariffsDialog: React.FC<{ driver: DriverRow; onClose: () => void; onDone: (m: string) => void }> = ({ driver, onClose, onDone }) => {
+  const [chosen, setChosen] = useState<string[]>(driver.tariffs);
+  const [err, setErr] = useState<string | null>(null);
+  return (
+    <div className="fixed inset-0 z-[2000] bg-black/40 flex items-center justify-center p-4" onClick={onClose}>
+      <div className="bg-white rounded-2xl p-5 w-full max-w-md space-y-3 max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+        <h3 className="font-black">Тарифы: {driver.name}</h3>
+        <div className="grid grid-cols-2 gap-2">
+          {APP_TARIFFS.map((t) => (
+            <label key={t.id} className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={chosen.includes(t.id)} onChange={(e) => setChosen(e.target.checked ? [...chosen, t.id] : chosen.filter((x) => x !== t.id))} />
+              {t.name}
+            </label>
+          ))}
+        </div>
+        <div className="text-xs text-neutral-500">Детский, инва, леди и «трезвый водитель» включайте только после проверки.</div>
+        {err && <div className="text-sm text-red-700">{err}</div>}
+        <div className="flex gap-2 justify-end">
+          <button className={btn} onClick={onClose}>Отмена</button>
+          <button
+            className={btnDark}
+            disabled={chosen.length === 0}
+            onClick={() => setDriverTariffs(driver.uid, chosen).then(() => onDone(`Тарифы водителя ${driver.name} сохранены`)).catch((e) => setErr(e.message))}
+          >
+            Сохранить
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -179,7 +276,7 @@ const ParkForm: React.FC<{ park: Park | null; onClose: () => void; onDone: (m: s
 };
 
 // ------------------------------------------------------------------ the park's own page
-type ParkTab = 'live' | 'drivers' | 'new' | 'money' | 'sos';
+type ParkTab = 'live' | 'drivers' | 'new' | 'news' | 'money' | 'sos';
 
 export const ParkPanel: React.FC<{ parkId: string; onExit: () => void; asOwner?: boolean }> = ({ parkId, onExit, asOwner }) => {
   const demo = isDemoId(parkId);
@@ -194,16 +291,29 @@ export const ParkPanel: React.FC<{ parkId: string; onExit: () => void; asOwner?:
   const [cfg, setCfg] = useState<AppConfig>(DEFAULT_CONFIG);
   const [taxPeriods, setTaxPeriods] = useState<TaxPeriod[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [tariffsFor, setTariffsFor] = useState<DriverRow | null>(null);
+  const can = (key: ParkPerm) => parkCan(park, key);
+  const seesDrivers = !!park && can('drivers');
   const onErr = (e: Error) => setError(e.message);
 
   useEffect(() => {
-    const us = [watchRates(parkId, setRates), watchParkBalance(parkId, setMoney), watchConfig(setCfg), watchTax(setTaxPeriods)];
-    if (!demo) {
-      us.push(watchPark(parkId, setPark, onErr));
-      us.push(onSnapshot(parkDriversQuery(parkId), (s) => setDrivers(s.docs.map((d) => driverFromDoc(d.id, d.data()))), onErr));
-    }
+    const us = [watchRates(parkId, setRates), watchConfig(setCfg), watchTax(setTaxPeriods)];
+    if (!demo) us.push(watchPark(parkId, setPark, onErr));
     return () => us.forEach((u) => u());
   }, [parkId]);
+
+  // Each part is asked for only when the owner has ticked it.
+  const earningsOn = !!park && can('earnings');
+  useEffect(() => {
+    if (!earningsOn) return setMoney(NO_BALANCE);
+    return watchParkBalance(parkId, setMoney);
+  }, [parkId, earningsOn]);
+  useEffect(() => {
+    if (demo) return;
+    if (!seesDrivers) return setDrivers([]);
+    return onSnapshot(parkDriversQuery(parkId), (s) => setDrivers(s.docs.map((d) => driverFromDoc(d.id, d.data()))), onErr);
+  }, [parkId, seesDrivers]);
 
   // One listener per driver: the database lets a park read only its own drivers, one by one.
   const ids = drivers.map((d) => d.uid).join();
@@ -215,8 +325,14 @@ export const ParkPanel: React.FC<{ parkId: string; onExit: () => void; asOwner?:
       setRides(Object.fromEntries(drivers.map((d) => [d.uid, list.filter((r) => r.driverId === d.uid)])));
       return;
     }
+    const mapOn = can('map');
+    const ridesOn = can('orders') || can('debts') || can('earnings');
+    const sosOn = can('sos');
+    if (!mapOn) setCars({});
+    if (!ridesOn) setRides({});
+    if (!sosOn) setSos({});
     const us = drivers.flatMap((d) => [
-      onSnapshot(doc(db, 'driver_locations', d.uid), (s) => {
+      mapOn && onSnapshot(doc(db, 'driver_locations', d.uid), (s) => {
         const v = s.data();
         setCars((all) => {
           const next = { ...all };
@@ -225,10 +341,10 @@ export const ParkPanel: React.FC<{ parkId: string; onExit: () => void; asOwner?:
           return next;
         });
       }, onErr),
-      onSnapshot(query(collection(db, 'park_rides'), where('driverId', '==', d.uid), limit(2000)), (s) => {
+      ridesOn && onSnapshot(query(collection(db, 'park_rides'), where('driverId', '==', d.uid), limit(2000)), (s) => {
         setRides((all) => ({ ...all, [d.uid]: s.docs.map((x) => rideFromDoc(x.id, x.data())) }));
       }, onErr),
-      onSnapshot(query(collection(db, 'sos_alerts'), where('userId', '==', d.uid), limit(20)), (s) => {
+      sosOn && onSnapshot(query(collection(db, 'sos_alerts'), where('userId', '==', d.uid), limit(20)), (s) => {
         setSos((all) => ({
           ...all,
           [d.uid]: s.docs.map((x) => {
@@ -238,8 +354,8 @@ export const ParkPanel: React.FC<{ parkId: string; onExit: () => void; asOwner?:
         }));
       }, onErr)
     ]);
-    return () => us.forEach((u) => u());
-  }, [ids]);
+    return () => us.forEach((u) => u && u());
+  }, [ids, JSON.stringify(park?.perms)]);
 
   const bal = useBalances(drivers, cfg, taxPeriods, 'park_rides');
   const mine = new Set(drivers.map((d) => d.uid));
@@ -254,6 +370,39 @@ export const ParkPanel: React.FC<{ parkId: string; onExit: () => void; asOwner?:
   const percent = currentPercent(rates);
   const nameOf = (uid: string) => drivers.find((d) => d.uid === uid);
 
+  const tabs = ([
+    ['live', 'Карта и заказы', 0, seesDrivers && (can('map') || can('orders'))],
+    ['drivers', 'Мои водители', 0, seesDrivers],
+    ['new', 'Новые водители', 0, can('candidates')],
+    ['news', 'Объявления', 0, can('news')],
+    ['money', 'Деньги', 0, can('earnings') || can('percent')],
+    ['sos', 'SOS', waitingSos, seesDrivers && can('sos')]
+  ] as [ParkTab, string, number, boolean][]).filter((x) => x[3]);
+  const current: ParkTab | undefined = tabs.some((x) => x[0] === tab) ? tab : tabs[0]?.[0];
+  const fail = (e: Error) => setMsg(e.message);
+
+  const askDate = (d: DriverRow, field: DocDate, label: string) => {
+    const typed = window.prompt(`${d.name}: ${label} действует до (ДД.ММ.ГГГГ). Пусто — не указано.`, d[field]);
+    if (typed === null) return;
+    if (typed.trim() && daysLeft(typed) === null) return setMsg('Дата нужна в виде ДД.ММ.ГГГГ');
+    setDocDate(d.uid, field, typed).then(() => setMsg('Срок сохранён')).catch(fail);
+  };
+
+  const downloadReport = () => {
+    // A leading = + - @ would run as a formula in Excel.
+    const cell = (v: string | number) => `"${String(v).replace(/^[=+\-@]/, "'$&").replace(/"/g, '""')}"`;
+    const head = ['Водитель', 'Машина', 'Номер', 'Поездок', ...(can('earnings') ? ['Ваша доля, сом'] : []), ...(can('debts') ? ['Долг, сом'] : [])];
+    const lines = drivers.map((d) => {
+      const b = bal[d.uid];
+      return [d.name, d.car, d.plate, b?.trips ?? '', ...(can('earnings') ? [b?.parkOpenSom ?? ''] : []), ...(can('debts') ? [Math.max(0, b?.debtSom ?? 0)] : [])];
+    });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(['\ufeff' + [head, ...lines].map((l) => l.map(cell).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+    a.download = 'taxopark-voditeli.csv';
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+
   return (
     <div className="max-w-6xl mx-auto space-y-3">
       <div className="flex items-center justify-between gap-3 flex-wrap">
@@ -266,24 +415,26 @@ export const ParkPanel: React.FC<{ parkId: string; onExit: () => void; asOwner?:
       {demo && <div className="p-3 rounded-xl bg-amber-100 text-amber-900 text-sm"><b>Это пример парка.</b> Имена и суммы ненастоящие.</div>}
       {error && <div className="p-3 rounded-xl bg-amber-50 text-amber-800 text-sm">Часть данных не загрузилась: {error}</div>}
       <nav className="flex flex-wrap gap-1 bg-teal-700 rounded-2xl p-2">
-        {([['live', 'Карта и заказы', 0], ['drivers', 'Мои водители', 0], ['new', 'Новые водители', 0], ['money', 'Деньги', 0], ['sos', 'SOS', waitingSos]] as [ParkTab, string, number][]).map(([id, label, count]) => (
-          <button key={id} onClick={() => setTab(id)} className={`px-4 py-2 rounded-xl text-sm font-semibold whitespace-nowrap ${tab === id ? 'bg-white text-teal-800' : 'text-white hover:bg-teal-600'}`}>
+        {tabs.map(([id, label, count]) => (
+          <button key={id} onClick={() => setTab(id)} className={`px-4 py-2 rounded-xl text-sm font-semibold whitespace-nowrap ${current === id ? 'bg-white text-teal-800' : 'text-white hover:bg-teal-600'}`}>
             {label}
             {count > 0 && <span className="ml-1.5 px-1.5 rounded-lg bg-amber-300 text-neutral-900">{count}</span>}
           </button>
         ))}
       </nav>
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
-        <Kpi label="На линии" value={`${online.length} из ${drivers.length}`} note={`занято: ${online.filter((c) => c.busy).length}`} />
-        <Kpi label="Поездок сегодня" value={today.length} note={som(today.reduce((n, r) => n + r.priceSom, 0))} />
-        <Kpi label="Начислено парку" value={som(earned)} note={`ваш процент: ${percent}%`} />
-        <Kpi label="Долги водителей" value={som(debt)} note="перед сервисом" warn={debt > 0} />
+        {seesDrivers && can('map') && <Kpi label="На линии" value={`${online.length} из ${drivers.length}`} note={`занято: ${online.filter((c) => c.busy).length}`} />}
+        {seesDrivers && can('orders') && <Kpi label="Поездок сегодня" value={today.length} note={som(today.reduce((n, r) => n + r.priceSom, 0))} />}
+        {can('earnings') && <Kpi label="Начислено парку" value={som(earned)} note={`ваш процент: ${percent}%`} />}
+        {seesDrivers && can('debts') && <Kpi label="Долги водителей" value={som(debt)} note="перед сервисом" warn={debt > 0} />}
       </div>
+      {msg && <div className="p-3 rounded-xl bg-emerald-50 text-emerald-800 text-sm">{msg}</div>}
+      {park && tabs.length === 0 && <div className={`${card} text-sm text-neutral-500`}>Владелец пока не открыл вам ни одного раздела.</div>}
 
-      {tab === 'live' && (
-        <div className="grid lg:grid-cols-[1.4fr_1fr] gap-3 items-start">
-          <div className={card}><CarsMap cars={online} /></div>
-          <div className={card}>
+      {current === 'live' && (
+        <div className={can('map') && can('orders') ? 'grid lg:grid-cols-[1.4fr_1fr] gap-3 items-start' : ''}>
+          {can('map') && <div className={card}><CarsMap cars={online} /></div>}
+          {can('orders') && <div className={card}>
             <div className="text-sm font-bold mb-1">Заказы ваших водителей сейчас ({active.length})</div>
             {active.length === 0 && <div className="text-sm text-neutral-500">Сейчас никто не на заказе.</div>}
             <div className="max-h-[420px] overflow-y-auto">
@@ -297,12 +448,13 @@ export const ParkPanel: React.FC<{ parkId: string; onExit: () => void; asOwner?:
                 </div>
               ))}
             </div>
-          </div>
+          </div>}
         </div>
       )}
 
-      {tab === 'drivers' && (
+      {current === 'drivers' && (
         <div className="grid md:grid-cols-2 gap-3">
+          {can('report') && drivers.length > 0 && <button className={`${btn} md:col-span-2 justify-self-start`} onClick={downloadReport}>Скачать отчёт (Excel)</button>}
           {drivers.length === 0 && <div className={`${card} text-sm text-neutral-500`}>Водителей пока нет. Добавьте их во вкладке «Новые водители».</div>}
           {drivers.map((d) => {
             const b = bal[d.uid];
@@ -315,11 +467,29 @@ export const ParkPanel: React.FC<{ parkId: string; onExit: () => void; asOwner?:
                     {d.blocked ? '● заблокирован' : car ? (car.busy ? '● на заказе' : '● на линии') : '● не в сети'}
                   </div>
                   <div className="text-xs text-neutral-500">{d.car} • {d.plate}</div>
-                  <div className="text-xs text-neutral-500">поездок {b ? b.trips : '…'} • ваша доля {b ? som(b.parkOpenSom) : '…'}</div>
+                  {(can('orders') || can('earnings')) && <div className="text-xs text-neutral-500">поездок {b ? b.trips : '…'}{can('earnings') ? ` • ваша доля ${b ? som(b.parkOpenSom) : '…'}` : ''}</div>}
+                  {(can('docsView') || can('docsEdit')) && DOCS.map(([field, label]) => {
+                    const left = daysLeft(d[field]);
+                    const text = `${label}: ${d[field] ? `${(left ?? 0) < 0 ? 'закончилась' : 'до'} ${d[field]}` : 'не указана'}`;
+                    const tone = (left ?? 99) <= 14 ? 'text-red-700 font-semibold' : 'text-neutral-500';
+                    return can('docsEdit')
+                      ? <button key={field} className={`block text-xs underline ${tone}`} onClick={() => askDate(d, field, label)}>{text}</button>
+                      : <div key={field} className={`text-xs ${tone}`}>{text}</div>;
+                  })}
                 </div>
-                <div className="text-right space-y-1">
-                  <div className={`font-black ${b && b.debtSom > 0 ? 'text-red-700' : 'text-emerald-700'}`}>{b ? (b.debtSom > 0 ? `долг ${som(b.debtSom)}` : 'без долга') : '…'}</div>
+                <div className="flex flex-col items-end gap-1">
+                  {can('debts') && <div className={`font-black ${b && b.debtSom > 0 ? 'text-red-700' : 'text-emerald-700'}`}>{b ? (b.debtSom > 0 ? `долг ${som(b.debtSom)}` : 'без долга') : '…'}</div>}
                   {d.payPhone && <a className={`${btn} !py-1`} href={telHref(d.payPhone)}>Позвонить</a>}
+                  {can('tariffs') && <button className={`${btn} !py-1`} onClick={() => setTariffsFor(d)}>Тарифы</button>}
+                  {can('block') && !d.blocked && (
+                    <button className={`${btnRed} !py-1`} onClick={() => window.confirm(`Заблокировать водителя ${d.name}? Он не сможет брать заказы.`) && parkSetBlocked(d.uid, parkId, true).catch(fail)}>Заблокировать</button>
+                  )}
+                  {can('block') && d.blocked && (d.blockedByPark === parkId
+                    ? <button className={`${btn} !py-1`} onClick={() => parkSetBlocked(d.uid, parkId, false).catch(fail)}>Разблокировать</button>
+                    : <span className="text-xs text-neutral-500">заблокировал владелец</span>)}
+                  {can('remove') && (d.leaveAsked
+                    ? <button className={`${btn} !py-1`} onClick={() => setLeaveAsked(d.uid, false).catch(fail)}>Отозвать просьбу</button>
+                    : <button className={`${btn} !py-1`} onClick={() => window.confirm(`Попросить владельца убрать водителя ${d.name} из парка?`) && setLeaveAsked(d.uid, true).then(() => setMsg('Просьба отправлена владельцу')).catch(fail)}>Убрать из парка</button>)}
                 </div>
               </div>
             );
@@ -327,21 +497,23 @@ export const ParkPanel: React.FC<{ parkId: string; onExit: () => void; asOwner?:
         </div>
       )}
 
-      {tab === 'new' && <Candidates parkId={parkId} />}
+      {current === 'new' && <Candidates parkId={parkId} />}
+      {current === 'news' && <NewsForm parkId={parkId} />}
+      {tariffsFor && <TariffsDialog driver={tariffsFor} onClose={() => setTariffsFor(null)} onDone={(t) => { setTariffsFor(null); setMsg(t); }} />}
 
-      {tab === 'money' && (
+      {current === 'money' && (
         <div className="space-y-3">
-          <PercentForm parkId={parkId} percent={percent} max={park?.maxPercent || 0} commission={cfg.commissionPercent} />
-          <div className="grid grid-cols-3 gap-2">
+          {can('percent') && <PercentForm parkId={parkId} percent={percent} max={park?.maxPercent || 0} commission={cfg.commissionPercent} />}
+          {can('earnings') && <div className="grid grid-cols-3 gap-2">
             <Kpi label="Начислено парку" value={som(earned)} note="за всё время" />
             <Kpi label="Выплачено вам" value={som(money.paidSom)} note="" />
             <Kpi label="Ещё должны вам" value={som(earned - money.paidSom)} note="" />
-          </div>
+          </div>}
           <p className="text-xs text-neutral-500">Водители платят всё владельцу KG Taxi, а он отдаёт вам вашу долю. Доля считается с каждой выполненной поездки.</p>
         </div>
       )}
 
-      {tab === 'sos' && (
+      {current === 'sos' && (
         <div className="space-y-2">
           {alarms.length === 0 && <div className={`${card} text-sm text-neutral-500`}>Тревожных сигналов от ваших водителей нет.</div>}
           {alarms.map((a) => (
@@ -418,6 +590,33 @@ const PercentForm: React.FC<{ parkId: string; percent: number; max: number; comm
         С поездки 200 сом водитель платит {Math.round((200 * (commission + (ok ? n : percent))) / 100)} сом, из них вам {Math.round((200 * (ok ? n : percent)) / 100)} сом.
       </div>
       {msg && <div className="text-sm text-emerald-800">{msg}</div>}
+    </div>
+  );
+};
+
+const NewsForm: React.FC<{ parkId: string }> = ({ parkId }) => {
+  const [list, setList] = useState<ParkNews[]>([]);
+  const [text, setText] = useState('');
+  const [msg, setMsg] = useState<string | null>(null);
+  useEffect(() => watchParkNews(parkId, setList, (e) => setMsg(e.message)), [parkId]);
+  const send = () => {
+    if (!window.confirm('Отправить объявление вашим водителям?')) return;
+    sendParkNews(parkId, text).then(() => { setText(''); setMsg('Отправлено'); }).catch((e) => setMsg(e.message));
+  };
+  return (
+    <div className={`${card} space-y-3`}>
+      <textarea className={`${input} min-h-24`} maxLength={500} placeholder="Текст для ваших водителей" aria-label="Текст объявления" value={text} onChange={(e) => { setText(e.target.value); setMsg(null); }} />
+      <div className="flex justify-between items-center gap-2">
+        <span className="text-xs text-neutral-500">{text.length} из 500</span>
+        <button className={btnDark} disabled={!text.trim()} onClick={send}>Отправить</button>
+      </div>
+      {msg && <div className="text-sm text-emerald-800">{msg}</div>}
+      {list.map((n) => (
+        <div key={n.id} className="flex justify-between gap-2 border-t border-neutral-100 pt-2 text-sm">
+          <div><div>{n.text}</div><div className="text-xs text-neutral-500">{fmt(n.createdAt)}</div></div>
+          <button className={`${btn} !py-1 shrink-0`} onClick={() => deleteParkNews(n.id).catch((e) => setMsg(e.message))}>Удалить</button>
+        </div>
+      ))}
     </div>
   );
 };

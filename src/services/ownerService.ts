@@ -7,6 +7,7 @@ import {
   doc,
   getDoc,
   deleteDoc,
+  deleteField,
   getDocs,
   onSnapshot,
   orderBy,
@@ -298,6 +299,12 @@ export interface DriverRow {
   parkSpans: ParkSpan[];
   /** "ДД.ММ.ГГГГ" or empty. */
   taxiLicenseUntil: string;
+  insuranceUntil: string;
+  inspectionUntil: string;
+  /** Park that blocked the driver; empty when the owner did. */
+  blockedByPark: string;
+  /** The park asks the owner to take this driver out. */
+  leaveAsked: boolean;
 }
 
 export const driverFromDoc = (uid: string, x: any): DriverRow => ({
@@ -310,7 +317,11 @@ export const driverFromDoc = (uid: string, x: any): DriverRow => ({
   blocked: x.role === 'driver_blocked',
   parkId: x.parkId || '',
   parkSpans: spansOf(x),
-  taxiLicenseUntil: x.taxiLicenseUntil || ''
+  taxiLicenseUntil: x.taxiLicenseUntil || '',
+  insuranceUntil: x.insuranceUntil || '',
+  inspectionUntil: x.inspectionUntil || '',
+  blockedByPark: x.blockedByPark || '',
+  leaveAsked: x.leaveAsked === true
 });
 
 export function watchDrivers(onData: (d: DriverRow[]) => void, onError: (e: Error) => void) {
@@ -352,7 +363,25 @@ export async function fetchDriverPhone(uid: string): Promise<string> {
 
 export async function setDriverBlocked(uid: string, blocked: boolean): Promise<void> {
   refuseDemo(uid);
-  await updateDoc(doc(db, 'roles', uid), { role: blocked ? 'driver_blocked' : 'driver', blocked });
+  // The owner's own block must not be lifted by a park.
+  await updateDoc(doc(db, 'roles', uid), { role: blocked ? 'driver_blocked' : 'driver', blocked, blockedByPark: deleteField() });
+}
+
+export async function parkSetBlocked(uid: string, parkId: string, blocked: boolean): Promise<void> {
+  refuseDemo(uid);
+  await updateDoc(doc(db, 'roles', uid), { role: blocked ? 'driver_blocked' : 'driver', blocked, blockedByPark: blocked ? parkId : deleteField() });
+}
+
+export type DocDate = 'insuranceUntil' | 'inspectionUntil' | 'taxiLicenseUntil';
+
+export async function setDocDate(uid: string, field: DocDate, until: string): Promise<void> {
+  refuseDemo(uid);
+  await updateDoc(doc(db, 'roles', uid), { [field]: until.trim().slice(0, 10) });
+}
+
+export async function setLeaveAsked(uid: string, asked: boolean): Promise<void> {
+  refuseDemo(uid);
+  await updateDoc(doc(db, 'roles', uid), { leaveAsked: asked ? true : deleteField() });
 }
 
 export interface DriverBalance {
@@ -521,8 +550,11 @@ export async function fetchDriverBalance(uid: string, cfg: AppConfig, taxPeriods
     intercityCommission += gross - driverNet(gross, cfg.commissionPercent);
     addTaxBase(t.departureAt.toMillis(), gross);
   });
-  const paidSnap = await getDoc(doc(db, 'driver_balances', uid));
-  const paid = Number(paidSnap.data()?.paidSom) || 0;
+  const paidSnap = await getDoc(doc(db, 'driver_balances', uid)).catch((e) => {
+    if (ridesFrom === 'park_rides') return null;
+    throw e;
+  });
+  const paid = Number(paidSnap?.data()?.paidSom) || 0;
   const bonus = bonusDays * cfg.goalBonusSom;
   const tax = taxPeriods.reduce((sum, p, i) => {
     const part = taxParts(p, taxBase[i]);
@@ -761,7 +793,8 @@ export async function resolveSos(id: string, staffUid: string): Promise<void> {
 // ---------- announcements ----------
 export interface Announcement {
   id: string;
-  audience: 'drivers' | 'passengers' | 'all';
+  /** "park": only the drivers of the park in parkId. */
+  audience: 'drivers' | 'passengers' | 'all' | 'park';
   city: string;
   text: string;
   createdAt: number;

@@ -60,7 +60,7 @@ import {
   watchTickets
 } from '../../services/ownerService';
 import { Kpi, Chips, btn, btnDark, btnRed, card, fmt, input, som, telHref } from './panelUi';
-import { ParkPanel, ParksTab } from './ParksView';
+import { ParkPanel, ParksTab, TariffsDialog } from './ParksView';
 import { fetchAllCandidates, fetchMyPark, lastDigits, setDriverPark, watchParks, type Park } from '../../services/parkService';
 
 type Tab = 'live' | 'apps' | 'drivers' | 'prices' | 'support' | 'stats' | 'sos' | 'money' | 'news' | 'parks';
@@ -1343,38 +1343,6 @@ const DriversTab: React.FC<{ drivers: DriverRow[]; cfg: AppConfig; taxPeriods: T
   );
 };
 
-const TariffsDialog: React.FC<{ driver: DriverRow; onClose: () => void; onDone: (m: string) => void }> = ({ driver, onClose, onDone }) => {
-  const [chosen, setChosen] = useState<string[]>(driver.tariffs);
-  const [err, setErr] = useState<string | null>(null);
-  return (
-    <div className="fixed inset-0 z-[2000] bg-black/40 flex items-center justify-center p-4" onClick={onClose}>
-      <div className="bg-white rounded-2xl p-5 w-full max-w-md space-y-3 max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
-        <h3 className="font-black">Тарифы: {driver.name}</h3>
-        <div className="grid grid-cols-2 gap-2">
-          {APP_TARIFFS.map((t) => (
-            <label key={t.id} className="flex items-center gap-2 text-sm">
-              <input type="checkbox" checked={chosen.includes(t.id)} onChange={(e) => setChosen(e.target.checked ? [...chosen, t.id] : chosen.filter((x) => x !== t.id))} />
-              {t.name}
-            </label>
-          ))}
-        </div>
-        <div className="text-xs text-neutral-500">Детский, инва, леди и «трезвый водитель» включайте только после проверки.</div>
-        {err && <div className="text-sm text-red-700">{err}</div>}
-        <div className="flex gap-2 justify-end">
-          <button className={btn} onClick={onClose}>Отмена</button>
-          <button
-            className={btnDark}
-            disabled={chosen.length === 0}
-            onClick={() => setDriverTariffs(driver.uid, chosen).then(() => onDone(`Тарифы водителя ${driver.name} сохранены`)).catch((e) => setErr(e.message))}
-          >
-            Сохранить
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-};
-
 // ------------------------------------------------------------------ prices
 // Same keys and names as OrderOptions in the app.
 const ORDER_OPTIONS: [string, string][] = [
@@ -2036,7 +2004,7 @@ const MoneyTab: React.FC<{ drivers: DriverRow[]; cfg: AppConfig; taxPeriods: Tax
 };
 
 // ------------------------------------------------------------------ announcements
-const AUDIENCE: Record<Announcement['audience'], string> = { drivers: 'Водителям', passengers: 'Пассажирам', all: 'Всем' };
+const AUDIENCE: Record<Announcement['audience'], string> = { drivers: 'Водителям', passengers: 'Пассажирам', all: 'Всем', park: 'Водителям таксопарка (от парка)' };
 
 const NewsTab: React.FC<{ staffUid: string; drivers: number }> = ({ staffUid, drivers }) => {
   const [news, setNews] = useState<Announcement[]>([]);

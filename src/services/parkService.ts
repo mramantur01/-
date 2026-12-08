@@ -5,6 +5,7 @@
  */
 import {
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
@@ -14,11 +15,12 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  updateDoc,
   where,
   writeBatch
 } from 'firebase/firestore';
-import { db } from '../firebase';
-import { demoCandidates, demoOn, demoParkBalance, demoParks, demoParkRates, isDemoId, refuseDemo } from './demo';
+import { auth, db } from '../firebase';
+import { demoCandidates, demoOn, demoParkBalance, demoParks, demoParkRates, demoPerms, isDemoId, refuseDemo } from './demo';
 
 export const PARK_LIMIT = 20;
 
@@ -29,6 +31,42 @@ export interface Park {
   active: boolean;
   /** Director's Google e-mail (only the owner sees the list). */
   email: string;
+  /** What the owner has ticked; anything missing takes its default. */
+  perms: Partial<Record<ParkPerm, boolean>>;
+}
+
+/** Every power a park can get. `on` is the default; `todo` is listed but cannot be given yet. */
+export const PARK_PERMS = [
+  { key: 'drivers', label: 'Видеть своих водителей', note: 'без этого остальное не работает', on: true },
+  { key: 'map', label: 'Видеть их машины на карте', on: true },
+  { key: 'orders', label: 'Видеть их заказы', note: 'без имени и телефона пассажира', on: true },
+  { key: 'debts', label: 'Видеть долги водителей', on: true },
+  { key: 'earnings', label: 'Видеть свой заработок', on: true },
+  { key: 'sos', label: 'Видеть сигналы SOS своих водителей', on: true },
+  { key: 'percent', label: 'Менять свой процент', note: 'не выше вашего предела', on: true },
+  { key: 'candidates', label: 'Записывать телефоны новых водителей', on: true },
+  { key: 'block', label: 'Блокировать и разблокировать своего водителя', note: 'вашу блокировку парк снять не может', on: false },
+  { key: 'news', label: 'Писать объявления своим водителям', note: 'водители увидят после обновления приложения', on: false },
+  { key: 'docsView', label: 'Следить за сроками страховки, техосмотра и лицензии', on: false },
+  { key: 'docsEdit', label: 'Менять эти сроки у своего водителя', on: false },
+  { key: 'report', label: 'Скачивать отчёт в Excel по своим водителям', on: false },
+  { key: 'tariffs', label: 'Выбирать, какие тарифы берёт водитель', on: false },
+  { key: 'remove', label: 'Просить убрать водителя из парка', note: 'убираете вы, одним нажатием', on: false },
+  { key: 'assign', label: 'Назначать своих водителей на заказы', note: 'пока не сделано', on: false, todo: true },
+  { key: 'money', label: 'Принимать деньги у водителей', note: 'пока не сделано; не советую: деньги пойдут мимо вас', on: false, todo: true },
+  { key: 'approve', label: 'Самому одобрять новых водителей', note: 'пока не сделано; не советую: документы должны проверять вы', on: false, todo: true }
+] as const;
+
+export type ParkPerm = (typeof PARK_PERMS)[number]['key'];
+
+export const parkCan = (park: Park | null, key: ParkPerm) => park?.perms[key] ?? PARK_PERMS.find((p) => p.key === key)!.on;
+
+export async function setParkPerm(parkId: string, key: ParkPerm, on: boolean): Promise<void> {
+  if (isDemoId(parkId)) {
+    demoPerms[parkId] = { ...demoPerms[parkId], [key]: on };
+    return;
+  }
+  await updateDoc(doc(db, 'parks', parkId), { [`perms.${key}`]: on, updatedAt: serverTimestamp() });
 }
 
 /** One stretch of a driver's membership; to = 0: still in the park. */
@@ -102,7 +140,8 @@ const parkFrom = (id: string, x: any, email = ''): Park => ({
   name: x.name || '',
   maxPercent: Number(x.maxPercent) || 0,
   active: x.active !== false,
-  email
+  email,
+  perms: x.perms || {}
 });
 
 /** All parks with their directors' e-mails (owner). */
@@ -157,7 +196,7 @@ export async function savePark(old: Park, next: { name: string; email: string; m
   const now = currentPercent(await fetchRates(old.id));
   const allowed = next.active ? Math.min(now, data.maxPercent) : 0;
   const batch = writeBatch(db);
-  batch.set(doc(db, 'parks', old.id), data);
+  batch.update(doc(db, 'parks', old.id), data);
   if (allowed !== now) batch.set(doc(collection(db, 'parks', old.id, 'rates')), { percent: allowed, from: serverTimestamp() });
   const email = next.email.trim().toLowerCase();
   if (email !== old.email) {
@@ -210,6 +249,7 @@ export async function setDriverPark(uid: string, parkId: string, earnedSom: numb
   const next: Record<string, unknown> = { ...x, parkSpans: spans.slice(-30) };
   if (parkId) next.parkId = parkId;
   else delete next.parkId;
+  delete next.leaveAsked;
   const batch = writeBatch(db);
   batch.set(ref, next);
   if (old && earnedSom > 0) batch.set(doc(db, 'park_balances', old), { carriedSom: increment(Math.round(earnedSom)), updatedAt: serverTimestamp() }, { merge: true });
@@ -271,5 +311,30 @@ export async function syncParkRides(uid: string): Promise<void> {
     }).catch(() => {});
   }
 }
+
+export interface ParkNews {
+  id: string;
+  text: string;
+  createdAt: number;
+}
+
+/** The park's own announcements to its drivers, newest first. */
+export function watchParkNews(parkId: string, onData: (n: ParkNews[]) => void, onError: (e: Error) => void) {
+  if (isDemoId(parkId)) { onData([]); return () => {}; }
+  return onSnapshot(
+    query(collection(db, 'announcements'), where('parkId', '==', parkId), limit(50)),
+    (s) => onData(s.docs.map((d) => ({ id: d.id, text: d.data().text || '', createdAt: d.data().createdAt?.toMillis?.() ?? Date.now() })).sort((a, b) => b.createdAt - a.createdAt)),
+    onError
+  );
+}
+
+export async function sendParkNews(parkId: string, text: string): Promise<void> {
+  refuseDemo(parkId);
+  await setDoc(doc(collection(db, 'announcements')), {
+    audience: 'park', parkId, city: '', text: text.trim().slice(0, 500), createdBy: auth.currentUser!.uid, createdAt: serverTimestamp()
+  });
+}
+
+export const deleteParkNews = (id: string) => deleteDoc(doc(db, 'announcements', id));
 
 export const parkDriversQuery = (parkId: string) => query(collection(db, 'roles'), where('parkId', '==', parkId), limit(300));
