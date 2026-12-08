@@ -306,10 +306,10 @@ export async function syncParkRides(uid: string): Promise<void> {
     getDocs(query(collection(db, 'rides'), where('driverId', '==', uid), limit(2000))),
     getDocs(query(collection(db, 'park_rides'), where('driverId', '==', uid), limit(2000)))
   ]);
-  const have = new Map(copies.docs.map((d) => [d.id, `${d.data().status}|${d.data().priceSom}|${d.data().paymentMethod}`]));
+  const have = new Map(copies.docs.map((d) => [d.id, `${d.data().status}|${d.data().priceSom}|${d.data().paymentMethod}|${d.data().paidOnline === true}`]));
   const todo = rides.docs.filter((d) => {
     const r = d.data();
-    return r.createdAt && have.get(d.id) !== `${r.status}|${r.priceSom}|${r.paymentMethod || 'CASH'}`;
+    return r.createdAt && have.get(d.id) !== `${r.status}|${r.priceSom}|${r.paymentMethod || 'CASH'}|${r.paidOnline === true}`;
   });
   // One by one: a batch would run into the rules' read limit.
   for (const d of todo) {
@@ -319,6 +319,7 @@ export async function syncParkRides(uid: string): Promise<void> {
       status: r.status,
       priceSom: r.priceSom,
       paymentMethod: r.paymentMethod || 'CASH',
+      ...(r.paidOnline === true ? { paidOnline: true } : {}),
       pickupAddress: r.pickupAddress,
       dropoffAddress: r.dropoffAddress,
       createdAt: r.createdAt
