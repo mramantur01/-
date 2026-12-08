@@ -118,6 +118,10 @@ export const demoApplications = () => [
   }
 ];
 
+export const demoSos = () => [
+  { id: 'demo-s1', userId: 'demo-p1', tripId: '', lat: 42.8463, lng: 74.5876, address: 'ул. Ахунбаева, 98 (пример)', city: 'Бишкек', driverName: 'Бакыт (пример)', carInfo: 'Toyota Camry', resolved: false, createdAt: Date.now() - 4 * 60_000, resolvedAt: 0 }
+];
+
 export const demoTickets = () => [
   { id: 'demo-t1', userId: 'demo-p1', name: 'Айгуль (пример)', phone: '', text: 'Забыла сумку в машине', rideId: 'demo-r1', status: 'open', createdAt: Date.now() - 3 * HOUR, resolvedAt: 0 },
   { id: 'demo-t2', userId: 'demo-d0', name: 'Азамат (пример)', phone: '', text: 'Подскажите, куда перевести долг по комиссии?', rideId: '', status: 'open', createdAt: Date.now() - 5 * HOUR, resolvedAt: 0 }

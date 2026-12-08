@@ -19,6 +19,10 @@ import {
   DriverRow,
   PHOTO_TITLES,
   SupportTicket,
+  SosAlert,
+  watchSos,
+  fetchSosPeople,
+  resolveSos,
   addDriverPayment,
   approveApplication,
   assignDriver,
@@ -48,7 +52,7 @@ import {
   watchTickets
 } from '../../services/ownerService';
 
-type Tab = 'live' | 'apps' | 'drivers' | 'prices' | 'support' | 'stats';
+type Tab = 'live' | 'apps' | 'drivers' | 'prices' | 'support' | 'stats' | 'sos';
 
 const STATUS_RU: Record<string, string> = {
   SEARCHING: 'Ищет водителя',
@@ -126,6 +130,7 @@ export const OwnerWebPanel: React.FC<Props> = ({ authUser, onGoogleLogin, onExit
   const [apps, setApps] = useState<DriverApplication[]>([]);
   const [drivers, setDrivers] = useState<DriverRow[]>([]);
   const [tickets, setTickets] = useState<SupportTicket[]>([]);
+  const [sos, setSos] = useState<SosAlert[]>([]);
   const [cfg, setCfg] = useState<AppConfig>(DEFAULT_CONFIG);
   const [taxPeriods, setTaxPeriods] = useState<TaxPeriod[]>([]);
 
@@ -142,8 +147,20 @@ export const OwnerWebPanel: React.FC<Props> = ({ authUser, onGoogleLogin, onExit
   useEffect(() => {
     if (!isStaff) return;
     const u1 = watchActiveRides(setActive, onErr);
-    return () => u1();
+    const u2 = watchSos(setSos, onErr);
+    return () => { u1(); u2(); };
   }, [isStaff]);
+
+  // A real alarm sounds every few seconds until somebody marks it as handled.
+  const alarms = sos.filter((a) => !a.resolved && !a.id.startsWith('demo-')).length;
+  useEffect(() => {
+    if (!alarms) return;
+    beep();
+    const t = setInterval(beep, 8000);
+    const title = document.title;
+    document.title = `SOS (${alarms}) — ${title}`;
+    return () => { clearInterval(t); document.title = title; };
+  }, [alarms]);
 
   useEffect(() => {
     if (!isAdmin) return;
@@ -186,7 +203,8 @@ export const OwnerWebPanel: React.FC<Props> = ({ authUser, onGoogleLogin, onExit
           ['prices', 'Цены и правила', 0],
           ['support', 'Поддержка', openTickets]
         ] as [Tab, string, number][])
-      : [])
+      : []),
+    ['sos', 'SOS', sos.filter((a) => !a.resolved).length]
   ];
 
   return (
@@ -211,6 +229,11 @@ export const OwnerWebPanel: React.FC<Props> = ({ authUser, onGoogleLogin, onExit
           <button className="ml-2 underline" onClick={() => setError(null)}>Скрыть</button>
         </div>
       )}
+      {alarms > 0 && tab !== 'sos' && (
+        <button className="w-full mb-3 p-3 rounded-2xl bg-red-600 text-white font-black text-left" onClick={() => setTab('sos')}>
+          🚨 Тревожный сигнал SOS: {alarms}. Открыть →
+        </button>
+      )}
       <nav className="flex flex-wrap gap-1 bg-teal-700 rounded-2xl p-2 mb-4">
         {tabs.map(([id, label, count]) => (
           <button
@@ -224,6 +247,7 @@ export const OwnerWebPanel: React.FC<Props> = ({ authUser, onGoogleLogin, onExit
         ))}
       </nav>
 
+      {tab === 'sos' && <SosTab alerts={sos} staffUid={authUser.uid} />}
       {tab === 'live' && (
         <LiveTab rides={active} dispatcherUid={authUser.uid} cfg={cfg} isAdmin={isAdmin} driverCount={drivers.length}
           pendingApps={pendingApps} openTickets={openTickets} onTab={setTab} />
@@ -1648,6 +1672,89 @@ const TicketView: React.FC<{
           <button className={btn} disabled={busy} onClick={() => run(() => resolveTicket(ticket.id), () => onDone(`Обращение «${ticket.name}» решено`))}>✓ Решено</button>
         )}
       </div>
+    </div>
+  );
+};
+
+// ------------------------------------------------------------------ SOS
+/** Three short high tones. Browsers allow sound only after the page has been clicked once. */
+const beep = () => {
+  try {
+    const ctx = new AudioContext();
+    [0, 0.35, 0.7].forEach((at) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.frequency.value = 880;
+      gain.gain.value = 0.25;
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(ctx.currentTime + at);
+      osc.stop(ctx.currentTime + at + 0.22);
+    });
+    setTimeout(() => ctx.close(), 1500);
+  } catch { /* no sound on this device */ }
+};
+
+const PointMap: React.FC<{ lat: number; lng: number }> = ({ lat, lng }) => {
+  const el = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!el.current) return;
+    const map = L.map(el.current).setView([lat, lng], 16);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap' }).addTo(map);
+    L.circleMarker([lat, lng], { radius: 11, color: '#d32f2f', fillColor: '#d32f2f', fillOpacity: 0.8 }).addTo(map);
+    return () => { map.remove(); };
+  }, [lat, lng]);
+  return <div ref={el} style={{ height: 260, borderRadius: 12 }} className="relative z-0" />;
+};
+
+const SosTab: React.FC<{ alerts: SosAlert[]; staffUid: string }> = ({ alerts, staffUid }) => {
+  const [filter, setFilter] = useState<'new' | 'done'>('new');
+  const waiting = alerts.filter((a) => !a.resolved);
+  const shown = filter === 'new' ? waiting : alerts.filter((a) => a.resolved);
+  return (
+    <div className="space-y-3">
+      <Chips items={[['new', `Новые (${waiting.length})`], ['done', `Разобранные (${alerts.length - waiting.length})`]]} value={filter} onChange={setFilter} />
+      {shown.length === 0 && <div className={`${card} text-sm text-neutral-500`}>{filter === 'new' ? 'Тревожных сигналов нет.' : 'Здесь пока пусто.'}</div>}
+      {shown.map((a) => <SosCard key={a.id} alert={a} staffUid={staffUid} />)}
+      <p className="text-xs text-neutral-500">Звук и красная полоса работают, только пока эта панель открыта в браузере.</p>
+    </div>
+  );
+};
+
+const SosCard: React.FC<{ alert: SosAlert; staffUid: string }> = ({ alert: a, staffUid }) => {
+  const [who, setWho] = useState({ name: '', phone: '', driverPhone: '' });
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => { fetchSosPeople(a).then(setWho).catch(() => {}); }, [a.id]);
+  return (
+    <div className={`rounded-2xl p-4 grid md:grid-cols-[1.2fr_1fr] gap-3 bg-white border-2 ${a.resolved ? 'border-neutral-200' : 'border-red-400'}`}>
+      <div className="space-y-2">
+        <div className={`font-black ${a.resolved ? 'text-neutral-500' : 'text-red-700'}`}>
+          {a.resolved ? `Разобран ${fmt(a.resolvedAt)}` : '🚨 Новый сигнал'} • {ago(a.createdAt)}
+        </div>
+        <div className="text-lg font-bold">{who.name || 'Имя не указано'}</div>
+        <div className="text-sm">{a.address}{a.city ? `, ${a.city}` : ''}</div>
+        <div className="text-sm text-neutral-500">
+          {a.driverName ? `Водитель: ${a.driverName}${a.carInfo ? `, ${a.carInfo}` : ''}` : 'Не во время поездки'}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {who.phone && <a className={btnRed} href={telHref(who.phone)}>Позвонить нажавшему</a>}
+          {who.driverPhone && <a className={btn} href={telHref(who.driverPhone)}>Позвонить водителю</a>}
+          <a className={btn} href="tel:112">Набрать 112</a>
+          <a className={btn} href={`https://www.openstreetmap.org/?mlat=${a.lat}&mlon=${a.lng}#map=17/${a.lat}/${a.lng}`} target="_blank" rel="noreferrer">Открыть место</a>
+          {!a.resolved && (
+            <button
+              className={btnDark}
+              onClick={() => {
+                if (!window.confirm('Отметить сигнал как разобранный?')) return;
+                resolveSos(a.id, staffUid).catch((e) => setErr(e.message));
+              }}
+            >
+              Разобрано
+            </button>
+          )}
+        </div>
+        {err && <div className="text-sm text-red-700">{err}</div>}
+      </div>
+      <PointMap lat={a.lat} lng={a.lng} />
     </div>
   );
 };

@@ -20,7 +20,7 @@ import {
   Timestamp
 } from 'firebase/firestore';
 import { db } from '../firebase';
-import { demoActiveRides, demoApplications, demoBalance, demoCars, demoDrivers, demoOn, demoRides, demoTickets, isDemoId, refuseDemo } from './demo';
+import { demoSos, demoActiveRides, demoApplications, demoBalance, demoCars, demoDrivers, demoOn, demoRides, demoTickets, isDemoId, refuseDemo } from './demo';
 
 /** Adds the sample rows while examples are switched on (see demo.ts). */
 const withDemo = <T>(rows: T[], samples: () => T[]): T[] => (demoOn() ? [...rows, ...samples()] : rows);
@@ -610,6 +610,73 @@ export function watchDriverLocations(onData: (cars: DriverLocation[]) => void) {
       ),
     () => onData([])
   );
+}
+
+// ---------- SOS ----------
+export interface SosAlert {
+  id: string;
+  userId: string;
+  tripId: string;
+  lat: number;
+  lng: number;
+  address: string;
+  city: string;
+  driverName: string;
+  carInfo: string;
+  resolved: boolean;
+  createdAt: number;
+  resolvedAt: number;
+}
+
+export function watchSos(onData: (a: SosAlert[]) => void, onError: (e: Error) => void) {
+  const q = query(collection(db, 'sos_alerts'), orderBy('createdAt', 'desc'), limit(100));
+  return onSnapshot(
+    q,
+    (s) =>
+      onData(
+        withDemo(
+          s.docs.map((d) => {
+            const x = d.data();
+            return {
+              id: d.id,
+              userId: x.userId || '',
+              tripId: x.tripId || '',
+              lat: Number(x.lat) || 0,
+              lng: Number(x.lng) || 0,
+              address: x.address || '',
+              city: x.city || '',
+              driverName: x.driverName || '',
+              carInfo: x.carInfo || '',
+              resolved: x.resolved === true,
+              createdAt: ms(x.createdAt) || Date.now(),
+              resolvedAt: ms(x.resolvedAt)
+            };
+          }),
+          demoSos)
+      ),
+    onError
+  );
+}
+
+/** Who pressed the button and whom to call. Each part is optional: not everyone may read everything. */
+export async function fetchSosPeople(a: SosAlert): Promise<{ name: string; phone: string; driverPhone: string }> {
+  const out = { name: '', phone: '', driverPhone: '' };
+  if (isDemoId(a.id)) return { ...out, name: 'Айгуль (пример)' };
+  const read = async (path: string, id: string): Promise<any> => {
+    try { return (await getDoc(doc(db, path, id))).data() || {}; } catch { return {}; }
+  };
+  const ride = a.tripId ? await read('rides', a.tripId) : {};
+  const own = await read('roles', a.userId);
+  const reg = await read('registrations', a.userId);
+  out.name = reg.fullName || own.name || (ride.passengerId === a.userId ? ride.passengerName : '') || '';
+  out.phone = reg.phone || own.payPhone || (ride.passengerId === a.userId ? ride.passengerPhone : '') || '';
+  if (ride.driverId && ride.driverId !== a.userId) out.driverPhone = (await read('roles', ride.driverId)).payPhone || '';
+  return out;
+}
+
+export async function resolveSos(id: string, staffUid: string): Promise<void> {
+  refuseDemo(id);
+  await updateDoc(doc(db, 'sos_alerts', id), { resolved: true, resolvedBy: staffUid, resolvedAt: serverTimestamp() });
 }
 
 // ---------- support ----------
