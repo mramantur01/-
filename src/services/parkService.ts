@@ -19,7 +19,8 @@ import {
   where,
   writeBatch
 } from 'firebase/firestore';
-import { auth, db } from '../firebase';
+import { getFunctions, httpsCallable } from 'firebase/functions';
+import { app, auth, db } from '../firebase';
 import { demoCandidates, demoOn, demoParkBalance, demoParks, demoParkRates, demoPerms, isDemoId, refuseDemo } from './demo';
 
 export const PARK_LIMIT = 20;
@@ -44,6 +45,7 @@ export const PARK_PERMS = [
   { key: 'earnings', label: 'Видеть свой заработок', on: true },
   { key: 'sos', label: 'Видеть сигналы SOS своих водителей', on: true },
   { key: 'percent', label: 'Менять свой процент', note: 'не выше вашего предела', on: true },
+  { key: 'withdraw', label: 'Самому выводить свою долю', note: 'заработает после подключения банка', on: true },
   { key: 'candidates', label: 'Записывать телефоны новых водителей', on: true },
   { key: 'block', label: 'Блокировать и разблокировать своего водителя', note: 'вашу блокировку парк снять не может', on: false },
   { key: 'news', label: 'Писать объявления своим водителям', note: 'водители увидят после обновления приложения', on: false },
@@ -221,9 +223,21 @@ export function watchParkBalance(parkId: string, onData: (b: ParkBalance) => voi
   if (isDemoId(parkId)) { onData(demoParkBalance(parkId)); return () => {}; }
   return onSnapshot(
     doc(db, 'park_balances', parkId),
-    (s) => onData({ paidSom: Number(s.data()?.paidSom) || 0, carriedSom: Number(s.data()?.carriedSom) || 0 }),
+    // Paid to the park: what the owner entered by hand plus what the park took out itself (server).
+    (s) => onData({ paidSom: (Number(s.data()?.paidSom) || 0) + (Number(s.data()?.withdrawnSom) || 0), carriedSom: Number(s.data()?.carriedSom) || 0 }),
     () => onData({ paidSom: 0, carriedSom: 0 })
   );
+}
+
+/** True once the bank can send money out (config/payments.payout). */
+export const watchPayoutOn = (onData: (on: boolean) => void) =>
+  onSnapshot(doc(db, 'config', 'payments'), (s) => onData(s.data()?.payout === true), () => onData(false));
+
+/** The server counts what the park may take and asks the bank to send it. */
+export async function requestParkPayout(amountSom: number, phone: string): Promise<string> {
+  const call = httpsCallable<object, { result: string }>(getFunctions(app, 'asia-southeast1'), 'requestParkPayout');
+  const answer = await call({ amountSom, phone, requestId: crypto.randomUUID() });
+  return answer.data.result;
 }
 
 export async function addParkPayment(parkId: string, amountSom: number): Promise<void> {
