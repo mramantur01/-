@@ -142,6 +142,7 @@ export interface DriverApplication {
   workType: string;
   insuranceUntil: string;
   createdAt: number;
+  reviewedAt: number;
 }
 
 export function watchApplications(onData: (a: DriverApplication[]) => void, onError: (e: Error) => void) {
@@ -170,7 +171,8 @@ export function watchApplications(onData: (a: DriverApplication[]) => void, onEr
             birthDate: x.birthDate || '',
             workType: x.workType || '',
             insuranceUntil: x.insuranceUntil || '',
-            createdAt: ms(x.createdAt)
+            createdAt: ms(x.createdAt),
+            reviewedAt: ms(x.reviewedAt)
           };
         }),
         demoApplications)

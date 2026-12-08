@@ -890,112 +890,199 @@ const StatsTab: React.FC<{ cfg: AppConfig; taxPeriods: TaxPeriod[] }> = ({ cfg, 
 
 // ------------------------------------------------------------------ applications
 const AppsTab: React.FC<{ apps: DriverApplication[] }> = ({ apps }) => {
-  const [open, setOpen] = useState<DriverApplication | null>(null);
   const [filter, setFilter] = useState<'pending' | 'approved' | 'rejected'>('pending');
+  const [picked, setPicked] = useState<string | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const now = Date.now();
   const count = (st: string) => apps.filter((a) => a.status === st).length;
-  const shown = apps.filter((a) => a.status === filter);
+  const pending = apps.filter((a) => a.status === 'pending');
+  const lately = (st: string) => apps.filter((a) => a.status === st && now - a.reviewedAt < 7 * DAY).length;
+  // New ones: whoever waits longest comes first.
+  const shown = apps.filter((a) => a.status === filter).sort((a, b) => (filter === 'pending' ? a.createdAt - b.createdAt : b.createdAt - a.createdAt));
+  const open = shown.find((a) => a.uid === picked) || shown[0];
+  const old = pending.filter((a) => now - a.createdAt > DAY).length;
   return (
     <div className="space-y-3">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        <Kpi label="Ждут решения" value={pending.length} note="" />
+        <Kpi label="Ждут дольше суток" value={old} note="" warn={old > 0} />
+        <Kpi label="Одобрено за 7 дней" value={lately('approved')} note="" />
+        <Kpi label="Отклонено за 7 дней" value={lately('rejected')} note="" />
+      </div>
+      {msg && <div className="p-3 rounded-xl bg-emerald-50 text-emerald-800 text-sm">{msg}</div>}
       <Chips
         items={[['pending', `Новые (${count('pending')})`], ['approved', `Одобренные (${count('approved')})`], ['rejected', `Отклонённые (${count('rejected')})`]]}
         value={filter}
         onChange={setFilter}
       />
-      {shown.length === 0 && <div className={`${card} text-sm text-neutral-500`}>{filter === 'pending' ? 'Новых заявок нет.' : 'Здесь пока пусто.'}</div>}
-      <div className="grid md:grid-cols-2 gap-3">
-        {shown.map((a) => (
-          <div key={a.uid} className={card}>
-            <div className="flex justify-between gap-2">
-              <span className="font-bold">{a.fullName}</span>
-              <span className="text-xs text-neutral-500">{ago(a.createdAt)}</span>
-            </div>
-            <div className="text-sm">{a.car} • {a.plate}</div>
-            <div className="text-xs text-neutral-500">{a.city} • стаж {a.experienceYears} лет</div>
-            {a.status === 'pending' && <Thumbs uid={a.uid} />}
-            {a.status === 'rejected' && a.rejectReason && <div className="text-xs text-red-700 mt-1">Причина: {a.rejectReason}</div>}
-            <div className="flex flex-wrap gap-2 mt-3">
-              <button className={a.status === 'pending' ? btnDark : btn} onClick={() => setOpen(a)}>{a.status === 'pending' ? 'Проверить и решить' : 'Открыть'}</button>
-              {a.phone && <a className={btn} href={telHref(a.phone)}>Позвонить</a>}
-            </div>
+      {!open && <div className={`${card} text-sm text-neutral-500`}>{filter === 'pending' ? 'Новых заявок нет.' : 'Здесь пока пусто.'}</div>}
+      {open && (
+        <div className="grid lg:grid-cols-[1fr_2.4fr] gap-3 items-start">
+          <div className="space-y-2 lg:max-h-[760px] lg:overflow-y-auto">
+            {shown.map((a) => (
+              <button
+                key={a.uid}
+                onClick={() => { setPicked(a.uid); setMsg(null); }}
+                className={`w-full text-left rounded-2xl bg-white p-3 border-2 ${a.uid === open.uid ? 'border-teal-600' : 'border-neutral-200'}`}
+              >
+                <div className="font-bold">{a.fullName}</div>
+                <div className="text-xs text-neutral-500">{a.car} • {a.city}</div>
+                <span className={`inline-block mt-1 px-2 py-0.5 rounded-full text-xs ${a.status === 'pending' && now - a.createdAt > DAY ? 'bg-red-50 text-red-700' : 'bg-neutral-100 text-neutral-600'}`}>
+                  {a.status === 'pending' && now - a.createdAt > DAY ? `ждёт ${Math.floor((now - a.createdAt) / DAY)} дн.` : ago(a.createdAt)}
+                </span>
+              </button>
+            ))}
           </div>
-        ))}
-      </div>
-      {open && <ApplicationDialog app={open} onClose={() => setOpen(null)} />}
-    </div>
-  );
-};
-
-/** The three main photos right on the application card. */
-const Thumbs: React.FC<{ uid: string }> = ({ uid }) => {
-  const [photos, setPhotos] = useState<Record<string, string>>({});
-  useEffect(() => { fetchPhotos(uid).then(setPhotos).catch(() => {}); }, [uid]);
-  return (
-    <div className="grid grid-cols-3 gap-2 mt-2">
-      {([['license', 'Права'], ['passport', 'Паспорт'], ['car_front', 'Машина']] as const).map(([key, title]) => (
-        <div key={key}>
-          {photos[key]
-            ? <img src={photos[key]} alt={title} className="w-full h-20 object-cover rounded-lg border" />
-            : <div className="w-full h-20 rounded-lg bg-neutral-100" />}
-          <div className="text-xs text-neutral-500 text-center">{title}</div>
+          <ApplicationView key={open.uid} app={open} onDone={(t) => { setPicked(null); setMsg(t); }} />
         </div>
-      ))}
+      )}
     </div>
   );
 };
 
-const ApplicationDialog: React.FC<{ app: DriverApplication; onClose: () => void }> = ({ app, onClose }) => {
+const CHECKS = ['Лицо совпадает с паспортом', 'Права действуют', 'Номер на фото совпадает', 'Машина чистая и целая', 'Есть страховка', 'Есть лицензия такси'];
+const MAIN_PHOTOS = ['license', 'passport', 'driver_face', 'car_front', 'car_left', 'car_interior'];
+const REASONS = ['Не те фото', 'Фото не читается', 'Права просрочены', 'Машина не подходит'];
+
+/** One application with everything needed to decide, on one screen. */
+const ApplicationView: React.FC<{ app: DriverApplication; onDone: (message: string) => void }> = ({ app, onDone }) => {
   const [photos, setPhotos] = useState<Record<string, string> | null>(null);
+  const [checked, setChecked] = useState<string[]>([]);
+  const [tariffs, setTariffs] = useState<string[]>(app.tariffs);
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const [big, setBig] = useState<string | null>(null);
+  const [big, setBig] = useState<number | null>(null);
+  const [turn, setTurn] = useState(0);
   useEffect(() => { fetchPhotos(app.uid).then(setPhotos).catch((e) => { setErr(e.message); setPhotos({}); }); }, [app.uid]);
-  const act = async (f: () => Promise<void>) => {
+
+  const have = photos ? Object.keys(PHOTO_TITLES).filter((k) => photos[k]) : [];
+  const slots = [...new Set([...MAIN_PHOTOS, ...have])];
+  const same = have.length > 1 && new Set(have.map((k) => photos![k])).size < have.length;
+  const pending = app.status === 'pending';
+
+  const act = async (f: () => Promise<void>, done: string) => {
     setBusy(true);
-    try { await f(); onClose(); } catch (e: any) { setErr(e.message); setBusy(false); }
+    setErr(null);
+    try { await f(); onDone(done); } catch (e: any) { setErr(e.message); setBusy(false); }
   };
+  const approve = () => {
+    const left = CHECKS.length - checked.length;
+    if (!window.confirm(left ? `Не отмечено пунктов: ${left}. Всё равно одобрить?` : `Одобрить водителя ${app.fullName}?`)) return;
+    act(() => approveApplication({ ...app, tariffs }), `${app.fullName}: одобрен`);
+  };
+  const reject = (why: string) => {
+    if (!window.confirm(`Отклонить заявку? Водитель увидит причину: «${why}»`)) return;
+    act(() => rejectApplication(app.uid, why), `${app.fullName}: отклонён`);
+  };
+  const show = (i: number) => { setBig((i + have.length) % have.length); setTurn(0); };
+
   return (
-    <div className="fixed inset-0 z-[2000] bg-black/40 flex items-center justify-center p-4" onClick={onClose}>
-      <div className="bg-white rounded-2xl p-5 w-full max-w-3xl max-h-[92vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
-        <h3 className="text-xl font-black">{app.fullName}</h3>
-        <div className="grid sm:grid-cols-2 gap-x-6 text-sm mt-2">
-          <div>Телефон: {app.phone}</div>
-          <div>Город: {app.city}</div>
-          <div>Дата рождения: {app.birthDate || '—'}</div>
-          <div>Работает: {app.workType || '—'}</div>
-          <div>Паспорт: {app.passportNumber}</div>
-          <div>Права: {app.licenseNumber} • стаж {app.experienceYears} лет</div>
-          <div>Авто: {app.car} • {app.plate}</div>
-          <div>ОСАГО до: {app.insuranceUntil || '—'}</div>
-          <div className="sm:col-span-2">Тарифы: {app.tariffs.map((t) => APP_TARIFFS.find((x) => x.id === t)?.name || t).join(', ') || '—'}</div>
-          {app.payPhone && <div>Для переводов: {app.payPhone}</div>}
+    <div className={`${card} space-y-4`}>
+      <div className="flex flex-wrap justify-between gap-2">
+        <div>
+          <h3 className="text-xl font-black">{app.fullName}</h3>
+          <div className="text-sm text-neutral-500">{app.car} • {app.plate}</div>
         </div>
-        <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-2">
-          {photos === null && <div className="text-sm text-neutral-500">Загружаем фото…</div>}
-          {photos && Object.keys(PHOTO_TITLES).filter((k) => photos[k]).map((k) => (
-            <button key={k} onClick={() => setBig(photos[k])} className="text-left">
-              <img src={photos[k]} alt={PHOTO_TITLES[k]} className="w-full h-28 object-cover rounded-xl border" />
-              <div className="text-xs mt-1">{PHOTO_TITLES[k]}</div>
-            </button>
-          ))}
-        </div>
-        {err && <div className="text-sm text-red-700 mt-2">{err}</div>}
-        {app.status === 'pending' && (
-          <div className="mt-4 space-y-2">
-            <button className={`${btnDark} w-full py-3`} disabled={busy} onClick={() => act(() => approveApplication(app))}>Одобрить — открыть режим водителя</button>
-            <div className="flex gap-2">
-              <input className={input} placeholder="Причина отказа (увидит водитель)" value={reason} onChange={(e) => setReason(e.target.value)} />
-              <button className={`${btn} text-red-700`} disabled={busy || !reason.trim()} onClick={() => act(() => rejectApplication(app.uid, reason))}>Отклонить</button>
-            </div>
-          </div>
-        )}
-        <button className={`${btn} mt-3`} onClick={onClose}>Закрыть</button>
-        {big && (
-          <div className="fixed inset-0 z-[2100] bg-black/80 flex items-center justify-center p-4" onClick={() => setBig(null)}>
-            <img src={big} alt="" className="max-h-full max-w-full rounded-xl" />
+        {app.phone && (
+          <div className="flex gap-2 items-start">
+            <a className={btn} href={telHref(app.phone)}>Позвонить</a>
+            <a className={btn} href={waHref(app.phone)} target="_blank" rel="noreferrer">WhatsApp</a>
           </div>
         )}
       </div>
+      <div className="grid sm:grid-cols-2 gap-x-6 text-sm">
+        <div>Телефон: {app.phone || '—'}</div>
+        <div>Город: {app.city}</div>
+        <div>Дата рождения: {app.birthDate || '—'}</div>
+        <div>Работает: {app.workType || '—'}</div>
+        <div>Паспорт: {app.passportNumber}</div>
+        <div>Права: {app.licenseNumber} • стаж {app.experienceYears} лет</div>
+        <div>ОСАГО до: {app.insuranceUntil || '—'}</div>
+        {app.payPhone && <div>Для переводов: {app.payPhone}</div>}
+      </div>
+
+      {same && <div className="p-3 rounded-xl bg-red-50 text-red-800 text-sm font-semibold">Внимание: некоторые фото одинаковые — вместо разных документов загружена одна картинка.</div>}
+      <div>
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+          {slots.map((k) =>
+            photos?.[k] ? (
+              <button key={k} onClick={() => show(have.indexOf(k))} className="text-left">
+                <img src={photos[k]} alt={PHOTO_TITLES[k]} className="w-full h-36 object-cover rounded-xl border" />
+                <div className="text-xs mt-1">{PHOTO_TITLES[k]}</div>
+              </button>
+            ) : (
+              <div key={k}>
+                <div className="w-full h-36 rounded-xl bg-neutral-100 flex items-center justify-center text-xs text-neutral-400">{photos === null ? 'Загружаем…' : 'Нет фото'}</div>
+                <div className="text-xs mt-1">{PHOTO_TITLES[k]}</div>
+              </div>
+            )
+          )}
+        </div>
+        {have.length > 0 && <div className="text-xs text-neutral-500 mt-1">Нажмите на фото, чтобы увеличить и повернуть.</div>}
+      </div>
+
+      {pending && (
+        <div>
+          <div className="text-sm font-bold mb-1">Проверьте перед одобрением ({checked.length} из {CHECKS.length})</div>
+          <div className="grid sm:grid-cols-2 gap-x-4">
+            {CHECKS.map((c) => (
+              <label key={c} className="flex items-center gap-2 text-sm py-1">
+                <input type="checkbox" checked={checked.includes(c)} onChange={(e) => setChecked(e.target.checked ? [...checked, c] : checked.filter((x) => x !== c))} />
+                {c}
+              </label>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div>
+        <div className="text-sm font-bold mb-1">Тарифы водителя</div>
+        <div className="flex flex-wrap gap-2">
+          {APP_TARIFFS.map((t) => (
+            <button
+              key={t.id}
+              disabled={!pending}
+              aria-pressed={tariffs.includes(t.id)}
+              onClick={() => setTariffs(tariffs.includes(t.id) ? tariffs.filter((x) => x !== t.id) : [...tariffs, t.id])}
+              className={`px-3 py-1 rounded-full text-sm border ${tariffs.includes(t.id) ? 'bg-teal-600 border-teal-600 text-white' : 'bg-white border-neutral-300'}`}
+            >
+              {t.name}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {app.status === 'rejected' && app.rejectReason && <div className="text-sm text-red-700">Причина отказа: {app.rejectReason}</div>}
+      {err && <div className="p-3 rounded-xl bg-red-50 text-red-800 text-sm">{err}</div>}
+      {pending && (
+        <>
+          <div className="border-t border-neutral-200 pt-3">
+            <div className="text-xs text-neutral-500 mb-1">Отклонить с причиной одним нажатием:</div>
+            <div className="flex flex-wrap gap-2 mb-2">
+              {REASONS.map((r) => <button key={r} className={btnRed} disabled={busy} onClick={() => reject(r)}>{r}</button>)}
+            </div>
+            <div className="flex gap-2">
+              <input className={input} placeholder="Другая причина (увидит водитель)" value={reason} onChange={(e) => setReason(e.target.value)} />
+              <button className={btnRed} disabled={busy || !reason.trim()} onClick={() => reject(reason.trim())}>Отклонить</button>
+            </div>
+          </div>
+          <button className={`${btnDark} w-full !py-3 !text-base`} disabled={busy} onClick={approve}>Одобрить водителя</button>
+        </>
+      )}
+
+      {big !== null && photos && (
+        <div className="fixed inset-0 z-[2100] bg-black/85 flex flex-col items-center justify-center gap-3 p-4" onClick={() => setBig(null)}>
+          <div className="text-white text-sm">{PHOTO_TITLES[have[big]]} • {big + 1} из {have.length}</div>
+          <img src={photos[have[big]]} alt={PHOTO_TITLES[have[big]]} className="max-h-[75vh] max-w-[75vw] rounded-xl" style={{ transform: `rotate(${turn}deg)` }} onClick={(e) => e.stopPropagation()} />
+          <div className="relative flex gap-2" onClick={(e) => e.stopPropagation()}>
+            <button className={btn} onClick={() => show(big - 1)}>← Назад</button>
+            <button className={btn} onClick={() => setTurn((turn + 90) % 360)}>Повернуть</button>
+            <button className={btn} onClick={() => show(big + 1)}>Дальше →</button>
+            <button className={btn} onClick={() => setBig(null)}>Закрыть</button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
