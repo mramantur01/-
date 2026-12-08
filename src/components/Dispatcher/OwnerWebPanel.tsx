@@ -61,6 +61,7 @@ import {
 } from '../../services/ownerService';
 import { Kpi, Chips, btn, btnDark, btnRed, card, fmt, input, som, telHref } from './panelUi';
 import { ParkPanel, ParksTab, TariffsDialog } from './ParksView';
+import { CompanyAccounts } from './CompanyAccounts';
 import { fetchAllCandidates, fetchMyPark, lastDigits, setDriverPark, watchParks, type Park } from '../../services/parkService';
 
 type Tab = 'live' | 'apps' | 'drivers' | 'prices' | 'support' | 'stats' | 'sos' | 'money' | 'news' | 'parks';
@@ -250,7 +251,7 @@ export const OwnerWebPanel: React.FC<Props> = ({ authUser, onGoogleLogin, onExit
         ))}
       </nav>
 
-      {tab === 'money' && isAdmin && <MoneyTab drivers={drivers} cfg={cfg} taxPeriods={taxPeriods} />}
+      {tab === 'money' && isAdmin && <div className="space-y-3"><CompanyAccounts parks={parks} /><MoneyTab drivers={drivers} cfg={cfg} taxPeriods={taxPeriods} /></div>}
       {tab === 'news' && isAdmin && <NewsTab staffUid={authUser.uid} drivers={drivers.length} />}
       {tab === 'sos' && <SosTab alerts={sos} staffUid={authUser.uid} />}
       {tab === 'live' && (
