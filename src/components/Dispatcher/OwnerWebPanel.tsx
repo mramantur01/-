@@ -29,7 +29,7 @@ import {
   deleteNews,
   fetchSosPeople,
   resolveSos,
-  addDriverPayment, fetchAccountNumbers, fetchTopups, type Topup,
+  addDriverPayment, fetchAccountNumber, fetchAccountNumbers, fetchTopups, type Topup,
   approveApplication,
   assignDriver,
   cancelOwnRide,
@@ -1061,6 +1061,8 @@ const ApplicationView: React.FC<{ app: DriverApplication; parks: Park[]; onDone:
   const [big, setBig] = useState<number | null>(null);
   const [turn, setTurn] = useState(0);
   useEffect(() => { fetchPhotos(app.uid).then(setPhotos).catch((e) => { setErr(e.message); setPhotos({}); }); }, [app.uid]);
+  const [accountNo, setAccountNo] = useState('');
+  useEffect(() => { setAccountNo(''); fetchAccountNumber(app.uid).then(setAccountNo).catch(() => {}); }, [app.uid]);
 
   const have = photos ? Object.keys(PHOTO_TITLES).filter((k) => photos[k]) : [];
   const slots = [...new Set([...MAIN_PHOTOS, ...have])];
@@ -1089,6 +1091,7 @@ const ApplicationView: React.FC<{ app: DriverApplication; parks: Park[]; onDone:
         <div>
           <h3 className="text-xl font-black">{app.fullName}</h3>
           <div className="text-sm text-neutral-500">{app.car} • {app.plate}</div>
+          {accountNo && <div className="text-sm">Лицевой счёт № <b>{accountNo}</b></div>}
         </div>
         {app.phone && (
           <div className="flex gap-2 items-start">

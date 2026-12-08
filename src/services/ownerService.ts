@@ -581,6 +581,12 @@ export async function fetchAccountNumbers(): Promise<Record<string, string>> {
   return Object.fromEntries(snap.docs.map((d) => [d.id, String(d.data().number || '')]));
 }
 
+export async function fetchAccountNumber(uid: string): Promise<string> {
+  if (isDemoId(uid)) return '';
+  const snap = await getDoc(doc(db, 'driver_account_ids', uid));
+  return String(snap.data()?.number || '');
+}
+
 export interface Topup { amountSom: number; createdAt: number }
 
 export async function fetchTopups(uid: string): Promise<Topup[]> {
