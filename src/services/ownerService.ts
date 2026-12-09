@@ -570,6 +570,8 @@ export async function fetchDriverBalance(uid: string, cfg: AppConfig, taxPeriods
 export async function addDriverPayment(uid: string, amountSom: number): Promise<void> {
   refuseDemo(uid);
   const sum = Math.round(amountSom);
+  // A stray extra zero is easy to type: ask once before booking a big sum.
+  if (sum >= 20000 && typeof window !== 'undefined' && !window.confirm(`Записать ${sum} сом? Проверьте, нет ли лишнего нуля.`)) return;
   const batch = writeBatch(db);
   batch.set(doc(db, 'driver_balances', uid), { paidSom: increment(sum), updatedAt: serverTimestamp() }, { merge: true });
   // One line per payment, so the owner can see when money came in.

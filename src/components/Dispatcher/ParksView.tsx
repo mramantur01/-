@@ -643,7 +643,7 @@ const Candidates: React.FC<{ parkId: string }> = ({ parkId }) => {
       </div>
       <div className="flex gap-2">
         <input className={input} type="tel" placeholder="+996 700 123 456" value={phone} onChange={(e) => setPhone(e.target.value)} />
-        <button className={btnDark} onClick={() => (phone.replace(/\D/g, '').length < 9 ? setErr('Напишите номер полностью.') : save([...phones, phone.trim().slice(0, 20)]))}>Добавить</button>
+        <button className={btnDark} onClick={() => (phone.replace(/\D/g, '').length < 9 ? setErr('Напишите номер полностью.') : phones.some((x) => x.replace(/\D/g, '') === phone.replace(/\D/g, '')) ? setErr('Этот номер уже добавлен.') : save([...phones, phone.trim().slice(0, 20)]))}>Добавить</button>
       </div>
       {err && <div className="text-sm text-red-700">{err}</div>}
       {phones.map((p, i) => (
