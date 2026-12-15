@@ -3,6 +3,7 @@
  * Access is checked by firestore.rules through roles/{uid} (admin or dispatcher).
  */
 import {
+  addDoc,
   collection,
   doc,
   getDoc,
@@ -938,6 +939,28 @@ export function watchTickets(onData: (t: SupportTicket[]) => void, onError: (e: 
       ),
     onError
   );
+}
+
+export interface TicketLine { fromSupport: boolean; text: string; createdAt: number }
+
+/** The conversation after the first message of a ticket. */
+export function watchTicketLines(id: string, onData: (l: TicketLine[]) => void) {
+  if (isDemoId(id)) { onData([]); return () => {}; }
+  const q = query(collection(db, 'support_tickets', id, 'messages'), orderBy('createdAt'));
+  return onSnapshot(
+    q,
+    (s) => onData(s.docs.map((d) => ({ fromSupport: d.data().from === 'support', text: d.data().text || '', createdAt: ms(d.data().createdAt) }))),
+    () => onData([])
+  );
+}
+
+/** Answer inside the app: the user sees it in "Поддержка" and gets the status "Есть ответ". */
+export async function replyTicket(id: string, text: string): Promise<void> {
+  refuseDemo(id);
+  const t = text.trim().slice(0, 1000);
+  if (!t) return;
+  await addDoc(collection(db, 'support_tickets', id, 'messages'), { from: 'support', text: t, createdAt: serverTimestamp() });
+  await updateDoc(doc(db, 'support_tickets', id), { status: 'answered', lastReplyAt: serverTimestamp() });
 }
 
 export async function resolveTicket(id: string): Promise<void> {

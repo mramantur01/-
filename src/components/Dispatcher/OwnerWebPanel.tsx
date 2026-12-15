@@ -49,6 +49,9 @@ import {
   TaxReportRow,
   rejectApplication,
   resolveTicket,
+  replyTicket,
+  watchTicketLines,
+  type TicketLine,
   saveConfig,
   setDriverBlocked,
   watchActiveRides,
@@ -1687,7 +1690,7 @@ const SupportTab: React.FC<{ tickets: SupportTicket[]; drivers: DriverRow[]; cfg
         items={[
           ['all', `Все (${waiting.length})`],
           ...(Object.keys(TOPICS) as Topic[]).map((k) => [k, `${TOPICS[k].name} (${waiting.filter((t) => topicOf(t) === k).length})`] as [Topic, string]),
-          ['resolved', `Решённые (${tickets.length - waiting.length})`]
+          ['resolved', `Отвечено и решено (${tickets.length - waiting.length})`]
         ]}
         value={filter}
         onChange={setFilter}
@@ -1742,6 +1745,8 @@ const TicketView: React.FC<{
   const [err, setErr] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [lines, setLines] = useState<TicketLine[]>([]);
+  useEffect(() => watchTicketLines(ticket.id, setLines), [ticket.id]);
   useEffect(() => { if (ticket.rideId) fetchTicketRide(ticket.rideId).then(setRide).catch(() => {}); }, [ticket.rideId]);
   const loadBalance = () => { if (driver) fetchDriverBalance(driver.uid, cfg, taxPeriods).then(setBalance).catch((e) => setErr(e.message)); };
   useEffect(loadBalance, [driver?.uid, cfg.commissionPercent, cfg.commissionHistory, taxPeriods]);
@@ -1781,6 +1786,12 @@ const TicketView: React.FC<{
         )}
       </div>
       <div className="rounded-xl bg-neutral-100 p-3 text-sm whitespace-pre-wrap">{ticket.text}</div>
+      {lines.map((l, i) => (
+        <div key={i} className={`rounded-xl p-3 text-sm whitespace-pre-wrap ${l.fromSupport ? 'bg-teal-50 ml-8' : 'bg-neutral-100 mr-8'}`}>
+          <div className="text-xs text-neutral-500 mb-1">{l.fromSupport ? 'Вы ответили' : 'Пользователь написал'} • {fmt(l.createdAt)}</div>
+          {l.text}
+        </div>
+      ))}
       {ride && (
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <span>Поездка: {ride.route}{ride.driver ? ` • водитель ${ride.driver}` : ''}</span>
@@ -1805,9 +1816,16 @@ const TicketView: React.FC<{
       {note && <div className="text-sm text-emerald-800">{note}</div>}
       {err && <div className="p-3 rounded-xl bg-red-50 text-red-800 text-sm">{err}</div>}
       <div className="flex flex-wrap gap-2">
+        <button
+          className={btnDark}
+          disabled={busy || !reply.trim()}
+          onClick={() => run(() => replyTicket(ticket.id, reply), () => { setReply(''); setNote('Ответ отправлен в приложение'); })}
+        >
+          Ответить в приложении
+        </button>
         {phone && (
           <a
-            className={`${btnDark} ${reply.trim() ? '' : 'opacity-50 pointer-events-none'}`}
+            className={`${btn} ${reply.trim() ? '' : 'opacity-50 pointer-events-none'}`}
             href={`${waHref(phone)}?text=${encodeURIComponent(reply.trim())}`}
             target="_blank"
             rel="noreferrer"
@@ -1836,7 +1854,7 @@ const TicketView: React.FC<{
             {cfg.prepaid ? 'Пополнить счёт' : 'Принять оплату'}
           </button>
         )}
-        {ticket.status === 'open' && (
+        {ticket.status !== 'resolved' && (
           <button className={btn} disabled={busy} onClick={() => run(() => resolveTicket(ticket.id), () => onDone(`Обращение «${ticket.name}» решено`))}>✓ Решено</button>
         )}
       </div>
