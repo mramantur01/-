@@ -49,9 +49,6 @@ import {
   TaxReportRow,
   rejectApplication,
   resolveTicket,
-  watchBusinessRequests,
-  decideBusinessRequest,
-  type BusinessRequest,
   replyTicket,
   watchTicketLines,
   type TicketLine,
@@ -68,6 +65,7 @@ import {
 import { Kpi, Chips, btn, btnDark, btnRed, card, fmt, input, som, telHref } from './panelUi';
 import { ParkPanel, ParksTab, TariffsDialog } from './ParksView';
 import { CompanyAccounts } from './CompanyAccounts';
+import { BusinessCompanies } from './BusinessCompanies';
 import { fetchAllCandidates, fetchMyPark, lastDigits, setDriverPark, watchParks, type Park } from '../../services/parkService';
 
 type Tab = 'live' | 'apps' | 'drivers' | 'prices' | 'support' | 'stats' | 'sos' | 'money' | 'news' | 'parks';
@@ -257,7 +255,7 @@ export const OwnerWebPanel: React.FC<Props> = ({ authUser, onGoogleLogin, onExit
         ))}
       </nav>
 
-      {tab === 'money' && isAdmin && <div className="space-y-3"><CompanyAccounts parks={parks} /><MoneyTab drivers={drivers} cfg={cfg} taxPeriods={taxPeriods} /></div>}
+      {tab === 'money' && isAdmin && <div className="space-y-3"><CompanyAccounts parks={parks} /><BusinessCompanies /><MoneyTab drivers={drivers} cfg={cfg} taxPeriods={taxPeriods} /></div>}
       {tab === 'news' && isAdmin && <NewsTab staffUid={authUser.uid} drivers={drivers.length} />}
       {tab === 'sos' && <SosTab alerts={sos} staffUid={authUser.uid} />}
       {tab === 'live' && (
@@ -1672,8 +1670,6 @@ const SupportTab: React.FC<{ tickets: SupportTicket[]; drivers: DriverRow[]; cfg
   const [filter, setFilter] = useState<'all' | Topic | 'resolved'>('all');
   const [picked, setPicked] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
-  const [bizReqs, setBizReqs] = useState<BusinessRequest[]>([]);
-  useEffect(() => watchBusinessRequests(setBizReqs), []);
   const now = Date.now();
   const waiting = tickets.filter((t) => t.status === 'open');
   const old = waiting.filter((t) => now - t.createdAt > DAY).length;
@@ -1683,26 +1679,8 @@ const SupportTab: React.FC<{ tickets: SupportTicket[]; drivers: DriverRow[]; cfg
       ? tickets.filter((t) => t.status !== 'open')
       : waiting.filter((t) => filter === 'all' || topicOf(t) === filter).sort((a, b) => a.createdAt - b.createdAt);
   const open = shown.find((t) => t.id === picked) || shown[0];
-  const pendingBiz = bizReqs.filter((r) => r.status === 'pending');
   return (
     <div className="space-y-3">
-      {pendingBiz.length > 0 && (
-        <div className={`${card} space-y-2`}>
-          <h3 className="text-lg font-black">Заявки на бизнес-аккаунт ({pendingBiz.length})</h3>
-          {pendingBiz.map((r) => (
-            <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-neutral-100 p-3 text-sm">
-              <div>
-                <div className="font-bold">{r.company} • ИНН {r.inn}</div>
-                <div className="text-neutral-600">{r.contact} • {r.phone} • {fmt(r.createdAt)}</div>
-              </div>
-              <div className="flex gap-2">
-                <button className={btnDark} onClick={() => decideBusinessRequest(r.id, true).then(() => setMsg(`Бизнес-аккаунт «${r.company}» одобрен`), (e) => setMsg(e.message))}>Одобрить</button>
-                <button className={btn} onClick={() => decideBusinessRequest(r.id, false).then(() => setMsg(`Заявка «${r.company}» отклонена`), (e) => setMsg(e.message))}>Отклонить</button>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
         <Kpi label="Ждут ответа" value={waiting.length} note="" />
         <Kpi label="Ждут дольше суток" value={old} note="" warn={old > 0} />
