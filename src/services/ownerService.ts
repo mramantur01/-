@@ -941,6 +941,29 @@ export function watchTickets(onData: (t: SupportTicket[]) => void, onError: (e: 
   );
 }
 
+// ---------- business account requests ----------
+export interface BusinessRequest { id: string; company: string; inn: string; contact: string; phone: string; status: string; createdAt: number }
+
+export function watchBusinessRequests(onData: (r: BusinessRequest[]) => void) {
+  return onSnapshot(
+    query(collection(db, 'business_requests'), limit(100)),
+    (s) =>
+      onData(
+        s.docs
+          .map((d) => {
+            const x = d.data();
+            return { id: d.id, company: x.company || '', inn: x.inn || '', contact: x.contact || '', phone: x.phone || '', status: x.status || 'pending', createdAt: ms(x.createdAt) };
+          })
+          .sort((a, b) => b.createdAt - a.createdAt)
+      ),
+    () => onData([])
+  );
+}
+
+export async function decideBusinessRequest(id: string, approve: boolean): Promise<void> {
+  await updateDoc(doc(db, 'business_requests', id), { status: approve ? 'approved' : 'rejected', reviewedAt: serverTimestamp() });
+}
+
 export interface TicketLine { fromSupport: boolean; text: string; createdAt: number }
 
 /** The conversation after the first message of a ticket. */
