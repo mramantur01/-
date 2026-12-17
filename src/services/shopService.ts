@@ -75,7 +75,7 @@ export const saveShop = (uid: string, form: ShopForm, existing: Shop | null) => 
 
 export const watchShopOrders = (uid: string, onValue: (orders: ShopOrder[]) => void, onError: (e: Error) => void) =>
   onSnapshot(
-    query(collection(db, 'shop_orders'), where('shopId', '==', uid), limit(200)),
+    query(collection(db, 'shop_orders'), where('shopId', '==', uid), limit(3000)),
     (snap) =>
       onValue(
         snap.docs
