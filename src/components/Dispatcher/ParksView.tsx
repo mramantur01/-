@@ -413,7 +413,7 @@ export const ParkPanel: React.FC<{ parkId: string; onExit: () => void; asOwner?:
           <h1 className="text-2xl font-black">{park?.name || 'Таксопарк'}</h1>
           <p className="text-sm text-neutral-500">Таксопарк KG Taxi • только ваши водители{asOwner ? ' • вы смотрите как владелец' : ''}</p>
         </div>
-        <button className={btn} onClick={onExit}>{asOwner ? '← К панели владельца' : '← К заказу такси'}</button>
+        <button className={btn} onClick={onExit}>{asOwner ? '← К панели владельца' : '← На главную'}</button>
       </div>
       {demo && <div className="p-3 rounded-xl bg-amber-100 text-amber-900 text-sm"><b>Это пример парка.</b> Имена и суммы ненастоящие.</div>}
       {error && <div className="p-3 rounded-xl bg-amber-50 text-amber-800 text-sm">Часть данных не загрузилась: {error}</div>}
