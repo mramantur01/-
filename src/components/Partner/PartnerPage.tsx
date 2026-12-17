@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { User, signOut } from 'firebase/auth';
 import { auth } from '../../firebase';
 import { btn, btnDark, btnRed, card, fmt, input, som } from '../Dispatcher/panelUi';
-import { MenuItem, Shop, ShopForm, ShopKind, ShopOrder, saveShop, setOrderStatus, takeFromStock, watchMyShop, watchShopOrders } from '../../services/shopService';
+import { MenuItem, Shop, ShopForm, ShopKind, ShopOrder, saveShop, setOrderStatus, takeFromStock, watchMyRating, watchMyShop, watchShopOrders } from '../../services/shopService';
 
 const KINDS: [ShopKind, string][] = [['Из кафе', 'Кафе или ресторан'], ['Продукты', 'Продуктовый магазин'], ['Аптека', 'Аптека']];
 const CITIES = ['Бишкек', 'Кант', 'Ош', 'Чолпон-Ата', 'Каракол', 'Джалал-Абад', 'Талас', 'Нарын', 'Баткен'];
@@ -34,14 +34,15 @@ export const PartnerPage: React.FC<Props> = ({ authUser, onGoogleLogin, onExit }
   const [orders, setOrders] = useState<ShopOrder[]>([]);
   const [tab, setTab] = useState<'orders' | 'menu' | 'data'>('orders');
   const [message, setMessage] = useState('');
+  const [rating, setRating] = useState<[number, number]>([0, 0]);
   /** The order being rejected: its reason is chosen first. */
   const [rejecting, setRejecting] = useState<string | null>(null);
-  const seen = useRef<Set<string> | null>(null);
+  /** Ticks so the waiting and cooking times stay current. */
+  const [now, setNow] = useState(Date.now());
   const filled = useRef(false);
 
   useEffect(() => {
     filled.current = false;
-    seen.current = null;
     setShop(undefined);
     setForm(EMPTY);
     setOrders([]);
@@ -51,14 +52,26 @@ export const PartnerPage: React.FC<Props> = ({ authUser, onGoogleLogin, onExit }
       setShop(s);
       if (s && !filled.current) { filled.current = true; setForm(s); }
     }, fail);
-    const stopOrders = watchShopOrders(uid, (list) => {
-      // A new order after the page is open: a sound, so it is not missed.
-      if (seen.current && list.some((o) => o.status === 'new' && !seen.current!.has(o.id))) beep();
-      seen.current = new Set(list.map((o) => o.id));
-      setOrders(list);
-    }, fail);
-    return () => { stopShop(); stopOrders(); };
+    const stopOrders = watchShopOrders(uid, setOrders, fail);
+    const stopRating = watchMyRating(uid, (average, count) => setRating([average, count]));
+    return () => { stopShop(); stopOrders(); stopRating(); };
   }, [uid]);
+
+  // Rings until every new order is accepted or refused.
+  const waiting = orders.some((o) => o.status === 'new');
+  useEffect(() => {
+    if (!waiting) return;
+    beep();
+    const id = window.setInterval(beep, 4000);
+    return () => window.clearInterval(id);
+  }, [waiting]);
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 15000);
+    return () => window.clearInterval(id);
+  }, []);
+  const minutesSince = (t: number) => Math.max(0, Math.floor((now - t) / 60000));
+  // New orders first, so none hides under the old ones.
+  const sorted = [...orders].sort((a, b) => Number(b.status === 'new') - Number(a.status === 'new'));
 
   const set = (patch: Partial<ShopForm>) => { setForm((f) => ({ ...f, ...patch })); setMessage(''); };
   const setItem = (i: number, patch: Partial<MenuItem>) => set({ menu: form.menu.map((m, n) => (n === i ? { ...m, ...patch } : m)) });
@@ -88,6 +101,15 @@ export const PartnerPage: React.FC<Props> = ({ authUser, onGoogleLogin, onExit }
     } catch { setMessage('Не удалось изменить заказ'); }
   };
 
+  const markPlace = () => {
+    if (!navigator.geolocation) return setMessage('Этот браузер не определяет место');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => { set({ lat: pos.coords.latitude, lng: pos.coords.longitude }); setMessage('Место отмечено. Нажмите «Сохранить».'); },
+      () => setMessage('Не удалось определить место: разрешите доступ к местоположению'),
+      { enableHighAccuracy: true, timeout: 15000 }
+    );
+  };
+
   const dataForm = (
     <div className={`${card} space-y-3`}>
       <label className="block text-sm font-semibold">Название<input className={input} maxLength={60} value={form.name} onChange={(e) => set({ name: e.target.value })} /></label>
@@ -102,6 +124,8 @@ export const PartnerPage: React.FC<Props> = ({ authUser, onGoogleLogin, onExit }
         </select>
       </label>
       <label className="block text-sm font-semibold">Адрес<input className={input} maxLength={80} value={form.address} onChange={(e) => set({ address: e.target.value })} /></label>
+      <button className={btn} onClick={markPlace}>{form.lat === undefined ? 'Отметить место (я сейчас в заведении)' : 'Место отмечено ✓ (отметить заново)'}</button>
+      {form.lat === undefined && <p className="text-xs text-amber-800">Без этого курьер не увидит дорогу к вам на карте.</p>}
       <label className="block text-sm font-semibold">Телефон<input className={input} maxLength={20} inputMode="tel" value={form.phone} onChange={(e) => set({ phone: e.target.value })} /></label>
       <label className="block text-sm font-semibold">Часы работы<input className={input} maxLength={30} value={form.hours} onChange={(e) => set({ hours: e.target.value })} /></label>
       <button className={btnDark} onClick={() => save()}>{shop ? 'Сохранить' : 'Отправить на проверку'}</button>
@@ -115,6 +139,7 @@ export const PartnerPage: React.FC<Props> = ({ authUser, onGoogleLogin, onExit }
         {uid && <button className={btn} onClick={() => signOut(auth)}>Выйти</button>}
       </div>
       <h1 className="text-xl font-black">{shop?.name || 'Кафе и магазинам'}</h1>
+      {rating[1] > 0 && <p className="text-sm font-semibold">★ {rating[0].toFixed(1)} · оценок: {rating[1]}</p>}
 
       {!uid ? (
         <div className={`${card} space-y-3`}>
@@ -142,12 +167,21 @@ export const PartnerPage: React.FC<Props> = ({ authUser, onGoogleLogin, onExit }
               <div className={`${card} flex justify-between text-sm`}><span>Доставлено, к выплате вам</span><b>{som(orders.filter((o) => o.status === 'delivered').reduce((sum, o) => sum + o.totalSom, 0))}</b></div>
               <p className="text-sm text-neutral-500">Сегодня заказов: {orders.filter((o) => isToday(o.createdAt)).length}, доставлено: {orders.filter((o) => isToday(o.createdAt) && o.status === 'delivered').length}</p>
               {orders.length === 0 && <p className="text-sm text-neutral-500">Заказов пока нет. Держите эту страницу открытой: при новом заказе прозвучит сигнал.</p>}
-              {orders.map((o) => (
-                <div key={o.id} className={`${card} space-y-2`}>
-                  <div className="flex justify-between text-sm"><b>Код выдачи {o.number}{o.customer && ` · ${o.customer}`}</b><span className="text-neutral-500">{fmt(o.createdAt)}</span></div>
+              {sorted.map((o) => (
+                <div key={o.id} className={`${card} space-y-2 ${o.status === 'new' ? '!border-2 !border-teal-600' : ''}`}>
+                  {o.status === 'new' && <p className={`text-sm font-bold ${minutesSince(o.createdAt) >= 3 ? 'text-red-700' : 'text-teal-700'}`}>Ждёт ответа {minutesSince(o.createdAt)} мин</p>}
+                  <div className="flex justify-between text-sm"><b>{o.status === 'new' ? 'Новый заказ' : 'Заказ'} № {o.number}{o.customer && ` · ${o.customer}`}</b><span className="text-neutral-500">{fmt(o.createdAt)}</span></div>
+                  {['new', 'accepted', 'cooking', 'ready'].includes(o.status) && <p className="text-xs text-neutral-500">Курьер назовёт номер {o.number}</p>}
                   <ul>{o.items.split(', ').map((line) => <li key={line}>{line.replace(/ ×(\d+)$/, ' — $1 шт.')}</li>)}</ul>
-                  <div className="flex justify-between text-sm"><b>{som(o.totalSom)}</b><span className={o.status === 'new' ? 'font-bold text-teal-700' : 'text-neutral-500'}>{STATUS[o.status]}</span></div>
-                  {o.status === 'cooking' && o.readyMin > 0 && <p className="text-sm text-neutral-500">Будет готов примерно через {o.readyMin} мин после начала</p>}
+                  <div className="flex justify-between text-sm"><b>{som(o.totalSom)}</b>{o.status !== 'new' && <span className="text-neutral-500">{STATUS[o.status]}</span>}</div>
+                  {o.status === 'cooking' && o.readyMin > 0 && o.cookingAt > 0 && (
+                    <div>
+                      <p className={`text-sm font-semibold ${minutesSince(o.cookingAt) > o.readyMin ? 'text-red-700' : ''}`}>
+                        {minutesSince(o.cookingAt) > o.readyMin ? `Опаздывает на ${minutesSince(o.cookingAt) - o.readyMin} мин` : `Осталось ${o.readyMin - minutesSince(o.cookingAt)} мин`}
+                      </p>
+                      <div className="h-2 rounded-full bg-neutral-100"><div className={`h-2 rounded-full ${minutesSince(o.cookingAt) > o.readyMin ? 'bg-red-600' : 'bg-teal-600'}`} style={{ width: `${Math.min(100, (minutesSince(o.cookingAt) / o.readyMin) * 100)}%` }} /></div>
+                    </div>
+                  )}
                   {o.status === 'rejected' && o.reason && <p className="text-sm text-neutral-500">Причина: {o.reason}</p>}
                   <div className="flex flex-wrap gap-2">
                     {o.status === 'new' && <button className={btnDark} onClick={() => act(o, 'accepted')}>Принять</button>}
