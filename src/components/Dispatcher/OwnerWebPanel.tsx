@@ -58,6 +58,7 @@ import {
   watchApplications,
   watchConfig,
   watchDrivers,
+  STATS_LIMIT,
   watchRidesBetween,
   fetchEarlierPassengers,
   watchTickets
@@ -914,7 +915,7 @@ const StatsTab: React.FC<{ cfg: AppConfig; taxPeriods: TaxPeriod[] }> = ({ cfg, 
         </div>
       </div>
       <TripList rides={rides} cfg={cfg} />
-      {all.length >= 5000 && <div className="text-xs text-amber-700">Показаны последние 5000 заказов периода. Для полного отчёта выберите период короче.</div>}
+      {all.length >= STATS_LIMIT && <div className="text-xs text-amber-700">Показаны последние {STATS_LIMIT} заказов периода. Для полного отчёта выберите период короче.</div>}
     </div>
   );
 };

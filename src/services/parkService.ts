@@ -19,6 +19,7 @@ import {
   where,
   writeBatch
 } from 'firebase/firestore';
+import { getAllDocs } from './allDocs';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { app, auth, db } from '../firebase';
 import { demoCandidates, demoOn, demoParkBalance, demoParks, demoParkRates, demoPerms, isDemoId, refuseDemo } from './demo';
@@ -303,8 +304,8 @@ export async function fetchAllCandidates(): Promise<Record<string, string>> {
 export async function syncParkRides(uid: string): Promise<void> {
   if (isDemoId(uid)) return;
   const [rides, copies] = await Promise.all([
-    getDocs(query(collection(db, 'rides'), where('driverId', '==', uid), limit(2000))),
-    getDocs(query(collection(db, 'park_rides'), where('driverId', '==', uid), limit(2000)))
+    getAllDocs(query(collection(db, 'rides'), where('driverId', '==', uid))),
+    getAllDocs(query(collection(db, 'park_rides'), where('driverId', '==', uid)))
   ]);
   const have = new Map(copies.docs.map((d) => [d.id, `${d.data().status}|${d.data().priceSom}|${d.data().paymentMethod}|${d.data().paidOnline === true}`]));
   const todo = rides.docs.filter((d) => {

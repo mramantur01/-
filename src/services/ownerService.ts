@@ -22,6 +22,7 @@ import {
   serverTimestamp,
   Timestamp
 } from 'firebase/firestore';
+import { getAllDocs } from './allDocs';
 import { db } from '../firebase';
 import { demoNews, demoSos, demoActiveRides, demoApplications, demoBalance, demoCars, demoDrivers, demoOn, demoRides, demoTickets, isDemoId, refuseDemo } from './demo';
 import { fetchParkPeriods, spansOf, type ParkSpan } from './parkService';
@@ -118,6 +119,9 @@ export function rideFromDoc(id: string, d: any): AppRide {
   };
 }
 
+/** A live statistics view holds at most this many orders; the screen says so when it is reached. */
+export const STATS_LIMIT = 50000;
+
 /** Rides created in [from, end), newest first (statistics). */
 export function watchRidesBetween(fromMillis: number, endMillis: number, onData: (rides: AppRide[]) => void, onError: (e: Error) => void) {
   const q = query(
@@ -125,15 +129,15 @@ export function watchRidesBetween(fromMillis: number, endMillis: number, onData:
     where('createdAt', '>=', Timestamp.fromMillis(fromMillis)),
     where('createdAt', '<', Timestamp.fromMillis(endMillis)),
     orderBy('createdAt', 'desc'),
-    limit(5000)
+    limit(STATS_LIMIT)
   );
   return onSnapshot(q, (s) => onData(withDemo(s.docs.map((d) => rideFromDoc(d.id, d.data())), () => demoRides(fromMillis, endMillis))), onError);
 }
 
 /** Passengers who ordered before the period; everyone else in it is new. */
 export async function fetchEarlierPassengers(beforeMillis: number): Promise<Set<string>> {
-  const s = await getDocs(
-    query(collection(db, 'rides'), where('createdAt', '<', Timestamp.fromMillis(beforeMillis)), orderBy('createdAt', 'desc'), limit(5000))
+  const s = await getAllDocs(
+    query(collection(db, 'rides'), where('createdAt', '<', Timestamp.fromMillis(beforeMillis)), orderBy('createdAt', 'desc'))
   );
   return new Set(s.docs.map((d) => String(d.data().passengerId || '')));
 }
@@ -144,7 +148,7 @@ export function watchActiveRides(onData: (rides: AppRide[]) => void, onError: (e
     collection(db, 'rides'),
     where('status', 'in', ['SEARCHING', 'ASSIGNED', 'ARRIVED', 'IN_PROGRESS', 'BOOKED']),
     orderBy('createdAt', 'desc'),
-    limit(100)
+    limit(2000)
   );
   return onSnapshot(q, (s) => onData(withDemo(s.docs.map((d) => rideFromDoc(d.id, d.data())), demoActiveRides)), onError);
 }
@@ -326,7 +330,7 @@ export const driverFromDoc = (uid: string, x: any): DriverRow => ({
 });
 
 export function watchDrivers(onData: (d: DriverRow[]) => void, onError: (e: Error) => void) {
-  const q = query(collection(db, 'roles'), where('role', 'in', ['driver', 'driver_blocked']), limit(300));
+  const q = query(collection(db, 'roles'), where('role', 'in', ['driver', 'driver_blocked']), limit(30000));
   return onSnapshot(
     q,
     (s) =>
@@ -467,8 +471,8 @@ export interface TaxReportRow {
 export async function fetchTaxReport(start: number, end: number, periods: TaxPeriod[]): Promise<TaxReportRow[]> {
   const range = (field: string) => [where(field, '>=', Timestamp.fromMillis(start)), where(field, '<', Timestamp.fromMillis(end))];
   const [rides, trips] = await Promise.all([
-    getDocs(query(collection(db, 'rides'), ...range('createdAt'), limit(10000))),
-    getDocs(query(collection(db, 'intercity_trips'), ...range('departureAt'), limit(5000)))
+    getAllDocs(query(collection(db, 'rides'), ...range('createdAt'))),
+    getAllDocs(query(collection(db, 'intercity_trips'), ...range('departureAt')))
   ]);
   const bases = new Map<string, number[]>();
   const add = (driverId: string, millis: number, sum: number) => {
@@ -511,7 +515,7 @@ export async function fetchTaxReport(start: number, end: number, periods: TaxPer
 /** Same formula as the app (DriverBalance.compute). */
 export async function fetchDriverBalance(uid: string, cfg: AppConfig, taxPeriods: TaxPeriod[] = [], ridesFrom: 'rides' | 'park_rides' = 'rides'): Promise<DriverBalance> {
   if (isDemoId(uid)) return demoBalance(uid);
-  const rides = await getDocs(query(collection(db, ridesFrom), where('driverId', '==', uid), limit(10000)));
+  const rides = await getAllDocs(query(collection(db, ridesFrom), where('driverId', '==', uid)));
   let commission = 0;
   let cardPayout = 0;
   let cancelled = 0;
@@ -543,7 +547,7 @@ export async function fetchDriverBalance(uid: string, cfg: AppConfig, taxPeriods
   const bonusDays =
     cfg.goalTrips > 0 && cfg.goalBonusSom > 0 ? Object.values(perDay).filter((n) => n >= cfg.goalTrips).length : 0;
   // Seats sold on the driver's own intercity trips: charged after departure, cancelled trips are free.
-  const intercity = await getDocs(query(collection(db, 'intercity_trips'), where('driverId', '==', uid), limit(10000)));
+  const intercity = await getAllDocs(query(collection(db, 'intercity_trips'), where('driverId', '==', uid)));
   let intercityCommission = 0;
   intercity.docs.forEach((d) => {
     const t = d.data();
