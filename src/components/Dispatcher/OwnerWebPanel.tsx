@@ -955,7 +955,9 @@ const RideDetails: React.FC<{ ride: AppRide; commission: number; onClose: () => 
         {ride.comment && line('Комментарий', ride.comment.replace(/ • PIN \d{4}/, ''))}
         {ride.seats > 0 && line('Мест', ride.seats)}
         {ride.driverRating > 0 && line('Оценка водителю', `${ride.driverRating} из 5`)}
+        {!!ride.driverTags?.length && line('Что отметил пассажир', ride.driverTags.join(', '))}
         {ride.passengerRating > 0 && line('Оценка пассажиру', `${ride.passengerRating} из 5`)}
+        {!!ride.passengerRatingReasons?.length && line('Что отметил водитель', ride.passengerRatingReasons.join(', '))}
         {ride.waitingFeeSom > 0 && line('В том числе ожидание', som(ride.waitingFeeSom))}
         {ride.tipSom > 0 && line('Чаевые', som(ride.tipSom))}
         {line('Цена', som(ride.priceSom))}

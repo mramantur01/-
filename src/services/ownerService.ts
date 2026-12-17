@@ -71,6 +71,9 @@ export interface AppRide {
   tipSom: number;
   driverRating: number;
   passengerRating: number;
+  /** What the one rating disliked (chosen under the stars). */
+  driverTags?: string[];
+  passengerRatingReasons?: string[];
   acceptedAt: number;
   arrivedAt: number;
   startedAt: number;
@@ -111,6 +114,8 @@ export function rideFromDoc(id: string, d: any): AppRide {
     tipSom: Number(d.tipSom) || 0,
     driverRating: Number(d.driverRating) || 0,
     passengerRating: Number(d.passengerRating) || 0,
+    driverTags: Array.isArray(d.driverTags) ? d.driverTags.map(String) : [],
+    passengerRatingReasons: Array.isArray(d.passengerRatingReasons) ? d.passengerRatingReasons.map(String) : [],
     acceptedAt: ms(d.acceptedAt),
     arrivedAt: ms(d.arrivedAt),
     startedAt: ms(d.startedAt),
