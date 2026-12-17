@@ -27,7 +27,7 @@ export default defineConfig(({ mode }) => {
           id: '/',
           name: 'KG Taxi — Такси Кыргызстан',
           short_name: 'KG Taxi',
-          description: 'Заказ такси, межгород, доставка и водительский кабинет по всему Кыргызстану.',
+          description: 'Такси по Кыргызстану: приложения, цены и диспетчер.',
           theme_color: '#000000',
           background_color: '#ffffff',
           display: 'standalone',

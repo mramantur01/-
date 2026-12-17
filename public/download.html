@@ -38,17 +38,8 @@
   </div>
   <div id="iosOnly" style="display:none">
     <div class="card">
-      <a class="btn" id="iosInstall" href="/?install=ios">Установить на iPhone</a>
-      <p class="small" style="margin-top:10px">Без App Store: значок KG Taxi появится на экране «Домой».</p>
-    </div>
-    <div class="card">
-      <b>Как установить на iPhone</b>
-      <ol>
-        <li>Откройте эту страницу в <b>Safari</b>. Если вы в Telegram или WhatsApp — «⋯» → «Открыть в Safari».</li>
-        <li>Нажмите кнопку <b>«Установить на iPhone»</b> выше.</li>
-        <li>Внизу Safari нажмите <b>«Поделиться»</b> (квадрат со стрелкой вверх).</li>
-        <li>Выберите <b>«На экран „Домой“»</b>, затем <b>«Добавить»</b>.</li>
-      </ol>
+      <b>Приложения для iPhone пока нет</b>
+      <p class="small">Вызовите такси по телефону диспетчера — номер будет на <a href="/">главной странице</a>.</p>
     </div>
   </div>
 
@@ -116,7 +107,6 @@
       <p>Откройте её в Chrome: ⋮ → «Открыть в браузере».</p></details>
   </div>
 
-  <div class="card"><b>У вас iPhone?</b><p class="small">Откройте <a href="/?install=ios">эту ссылку</a> в Safari — приложение ставится без App Store.</p></div>
   </div>
 
   <p class="small" style="text-align:center;margin-top:20px"><a href="/privacy.html">Политика конфиденциальности</a></p>
@@ -150,7 +140,7 @@
       document.getElementById('iosOnly').style.display = 'block';
       document.getElementById('androidOnly').style.display = 'none';
       document.querySelector('h1').textContent = 'KG Taxi для iPhone';
-      document.title = 'Установить KG Taxi на iPhone';
+      document.title = 'KG Taxi для iPhone';
     }
     fetch(driver ? '/version-driver.json' : '/version.json', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (v) {
       if (v && v.versionName) {

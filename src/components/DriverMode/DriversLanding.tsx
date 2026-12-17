@@ -24,7 +24,7 @@ export const DriversLanding: React.FC<{ onExit: () => void }> = ({ onExit }) => 
     <div className="flex items-center justify-between gap-3 flex-wrap">
       <h1 className="text-3xl font-black">Работа водителем в KG Taxi</h1>
       <button className="px-3 py-2 rounded-xl text-sm font-semibold border border-neutral-300 hover:bg-white" onClick={onExit}>
-        ← К заказу такси
+        ← На главную
       </button>
     </div>
     <div className="bg-black text-white rounded-3xl p-6">

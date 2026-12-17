@@ -223,7 +223,7 @@ export const OwnerWebPanel: React.FC<Props> = ({ authUser, onGoogleLogin, onExit
           <h1 className="text-2xl font-black">Диспетчерская KG Taxi</h1>
           <p className="text-sm text-neutral-500">{isAdmin ? 'Владелец' : 'Диспетчер'} • данные приложения в реальном времени</p>
         </div>
-        <button className={btn} onClick={onExit}>← К заказу такси</button>
+        <button className={btn} onClick={onExit}>← На главную</button>
       </div>
       {demoOn() && (
         <div className="mb-3 p-3 rounded-xl bg-amber-100 text-amber-900 text-sm flex items-center justify-between gap-3 flex-wrap">
@@ -277,7 +277,7 @@ const Gate: React.FC<{ title: string; onExit: () => void; children?: React.React
   <div className={`${card} max-w-lg mx-auto mt-10`}>
     <h2 className="text-xl font-black mb-3">{title}</h2>
     {children}
-    <div><button className={`${btn} mt-4`} onClick={onExit}>← К заказу такси</button></div>
+    <div><button className={`${btn} mt-4`} onClick={onExit}>← На главную</button></div>
   </div>
 );
 
