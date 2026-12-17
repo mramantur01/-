@@ -227,11 +227,11 @@ export const PassengerProfileModal: React.FC<PassengerProfileModalProps> = ({
         <div className="p-5 bg-black text-white flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3.5">
             <div className="w-12 h-12 rounded-full bg-white text-black font-bold text-lg flex items-center justify-center">
-              {profile.name.charAt(0)}
+              {(profile.name || 'Гость').charAt(0)}
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h3 className="text-base font-bold text-white">{profile.name}</h3>
+                <h3 className="text-base font-bold text-white">{profile.name || 'Гость'}</h3>
                 <span className="text-xs text-neutral-300 font-semibold">
                   ★ {profile.safetyRating}
                 </span>

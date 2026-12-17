@@ -367,6 +367,7 @@ export interface FoodRestaurant {
 }
 
 export interface LiveRideDoc {
+  passengerPhone?: string;
   id: string;
   passengerUid: string;
   passengerName: string;

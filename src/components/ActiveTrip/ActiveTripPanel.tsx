@@ -42,8 +42,8 @@ export const ActiveTripPanel: React.FC<ActiveTripPanelProps> = ({
   onSimulateArrival,
   onOpenQrPayment,
   onUpdateDestinationInTrip,
-  emergencyContactName = 'Айзада (Супруга)',
-  emergencyContactPhone = '+996 (700) 12-34-56',
+  emergencyContactName = '',
+  emergencyContactPhone = '',
   lang
 }) => {
   const t = TRANSLATIONS[lang];
@@ -355,7 +355,7 @@ export const ActiveTripPanel: React.FC<ActiveTripPanelProps> = ({
             <span className="text-[11px] text-neutral-500">Назовите код водителю для начала поездки</span>
           </div>
           <div className="flex items-center gap-1">
-            {['7', '4', '2', '9'].map((digit, i) => (
+            {(tripState.safetyPin || '····').split('').map((digit, i) => (
               <span
                 key={i}
                 className="w-7 h-8 rounded-md bg-white border border-neutral-300 text-black font-mono font-bold text-sm flex items-center justify-center"

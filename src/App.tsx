@@ -155,7 +155,9 @@ export default function App() {
 
   // Profiles & Feature Modals (hydrated from localStorage for instant offline/guest persistence)
   const [passengerProfile, setPassengerProfile] = useState<PassengerProfile>(() => {
-    const stored = loadStoredJson<Partial<PassengerProfile>>(STORAGE_KEYS.passengerProfile, {});
+    let stored = loadStoredJson<Partial<PassengerProfile>>(STORAGE_KEYS.passengerProfile, {});
+    // Browsers that kept the old sample person start clean.
+    if (stored.id === 'usr_amantur' || stored.phone === '+996 (555) 77-88-99') stored = {};
     return {
       ...INITIAL_PASSENGER_PROFILE,
       ...stored,
@@ -982,6 +984,18 @@ export default function App() {
       handleGoogleLogin();
       return;
     }
+    // Without a phone the driver cannot reach the passenger.
+    let phone = passengerProfile.phone.trim();
+    if (phone.replace(/\D/g, '').length < 9) {
+      const typed = window.prompt('Ваш номер телефона, чтобы водитель мог позвонить', '+996 ')?.trim() || '';
+      if (typed.replace(/\D/g, '').length < 9) {
+        showToast('Укажите номер телефона, без него водитель не сможет позвонить');
+        return;
+      }
+      await handleUpdateProfile({ ...passengerProfile, phone: typed });
+      phone = typed;
+    }
+    const safetyPin = String(1000 + Math.floor(Math.random() * 9000));
     const nextStatus = 'searching';
     setSimulatedBids([]);
     setFirestoreBids([]);
@@ -995,6 +1009,7 @@ export default function App() {
       ...prev,
       id: newTripId,
       status: nextStatus,
+      safetyPin,
       pricingMode,
       offeredFare: pricingMode === 'bidding' ? offeredFare : undefined,
       shareCode,
@@ -1022,7 +1037,7 @@ export default function App() {
       distanceKm: tripState.distanceKm,
       estimatedMinutes: tripState.estimatedMinutes,
       status: nextStatus,
-      safetyPin: '7429',
+      safetyPin,
       shareCode
     };
 
@@ -1050,7 +1065,8 @@ export default function App() {
           distanceKm: tripState.distanceKm,
           estimatedMinutes: tripState.estimatedMinutes,
           status: nextStatus,
-          safetyPin: '7429',
+          safetyPin,
+          passengerPhone: phone,
           shareCode
         });
         setActiveFirestoreRideId(fsRideId);

@@ -112,6 +112,8 @@ export function rideFromApp(id: string, d: Record<string, any>): LiveRideDoc {
 }
 
 // ==================== USER PROFILE (users/{uid}, app format) ====================
+const SAMPLE_PHONE = '+996 (555) 77-88-99';
+
 export async function syncUserProfileOnLogin(
   uid: string,
   name: string,
@@ -127,10 +129,11 @@ export async function syncUserProfileOnLogin(
         ...fallbackProfile,
         id: uid,
         name: d.displayName || name,
-        phone: d.phone || fallbackProfile.phone,
+        // The old sample person was once saved into new accounts: not a real number or address.
+        phone: (d.phone !== SAMPLE_PHONE && d.phone) || fallbackProfile.phone,
         email: d.email || email,
-        homeAddress: d.homeAddress || '',
-        workAddress: d.workAddress || '',
+        homeAddress: (d.phone !== SAMPLE_PHONE && d.homeAddress) || '',
+        workAddress: (d.phone !== SAMPLE_PHONE && d.workAddress) || '',
         defaultCity: cityIdFromName(d.preferredCity || 'Бишкек')
       };
     }
@@ -237,6 +240,7 @@ export async function createLiveRideInFirestore(ride: Omit<LiveRideDoc, 'id'>): 
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp()
   };
+  if (ride.passengerPhone) payload.passengerPhone = clampStr(ride.passengerPhone, 30);
   if (!isIntercity) payload.tariffId = APP_TARIFF[ride.tariffId] || 'econom';
   if (isIntercity) payload.seats = 1;
   await setDoc(ref, payload);

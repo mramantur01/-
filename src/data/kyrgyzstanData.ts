@@ -1045,64 +1045,34 @@ export const INITIAL_DRIVER_APPLICATIONS: DriverProfile[] = [
   }
 ];
 
+/** A visitor nobody knows yet: the site is public, so nothing here may belong to a real person. */
 export const INITIAL_PASSENGER_PROFILE: PassengerProfile = {
-  id: 'usr_amantur',
-  name: 'Амантур Касымов',
-  phone: '+996 (555) 77-88-99',
-  email: 'mr.amantur@gmail.com',
+  id: 'guest',
+  name: '',
+  phone: '',
+  email: '',
   avatarUrl: '',
   defaultCity: 'bishkek',
-  savedCards: [
-    {
-      id: 'card_mbank_1',
-      cardNumber: '9417 •••• •••• 4521',
-      rawCardNumber: '9417 1234 5678 4521',
-      expiry: '09/28',
-      cardholderName: 'AMANTUR KASYMOV',
-      cardType: 'mbank',
-      bankName: 'MBank (Коммерческий банк КР)',
-      isDefault: true
-    },
-    {
-      id: 'card_elkart_2',
-      cardNumber: '9496 •••• •••• 8820',
-      rawCardNumber: '9496 9876 5432 8820',
-      expiry: '11/27',
-      cardholderName: 'AMANTUR KASYMOV',
-      cardType: 'elkart',
-      bankName: 'Элкарт (ЗАО «МПЦ» КР)',
-      isDefault: false
-    }
-  ],
+  savedCards: [],
   safetySettings: {
-    emergencyContactName: 'Айзада (Супруга)',
-    emergencyContactPhone: '+996 (700) 12-34-56',
-    isAudioRecordingEnabled: true,
+    emergencyContactName: '',
+    emergencyContactPhone: '',
+    isAudioRecordingEnabled: false,
     safetyPinEnabled: true,
-    autoShareTripWithContact: true
+    autoShareTripWithContact: false
   },
-  homeAddress: 'мкр. Джал-29, дом 14',
-  workAddress: 'пр. Чуй 155 (ЦУМ Айчүрөк)',
-  totalCompletedRides: 48,
-  safetyRating: 4.98,
-  plusPointsBalance: 240,
-  familyMembers: [
-    {
-      id: 'fam_teen_1',
-      name: 'Эмир (Сын, 15 лет)',
-      phone: '+996 (705) 31-42-88',
-      role: 'teen',
-      monthlyLimitKgs: 4500,
-      requirePin: true,
-      liveTracking: true
-    }
-  ],
+  homeAddress: '',
+  workAddress: '',
+  totalCompletedRides: 0,
+  safetyRating: 5,
+  plusPointsBalance: 0,
+  familyMembers: [],
   businessProfile: {
-    enabled: true,
-    companyName: 'ОсОО «Ала-Тоо Тех»',
-    inn: '01408201910234',
-    corporateEmail: 'finance@alatoo-tech.kg',
-    monthlyLimitKgs: 25000,
+    enabled: false,
+    companyName: '',
+    inn: '',
+    corporateEmail: '',
+    monthlyLimitKgs: 0,
     activeMode: 'personal'
   }
 };
