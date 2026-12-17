@@ -67,6 +67,7 @@ import { Kpi, Chips, btn, btnDark, btnRed, card, fmt, input, som, telHref } from
 import { ParkPanel, ParksTab, TariffsDialog } from './ParksView';
 import { CompanyAccounts } from './CompanyAccounts';
 import { BusinessCompanies } from './BusinessCompanies';
+import { ShopApprovals } from './ShopApprovals';
 import { fetchAllCandidates, fetchMyPark, lastDigits, setDriverPark, watchParks, type Park } from '../../services/parkService';
 
 type Tab = 'live' | 'apps' | 'drivers' | 'prices' | 'support' | 'stats' | 'sos' | 'money' | 'news' | 'parks';
@@ -264,7 +265,7 @@ export const OwnerWebPanel: React.FC<Props> = ({ authUser, onGoogleLogin, onExit
           pendingApps={pendingApps} openTickets={openTickets} onTab={setTab} />
       )}
       {tab === 'stats' && <StatsTab cfg={cfg} taxPeriods={taxPeriods} />}
-      {tab === 'apps' && isAdmin && <AppsTab apps={apps} parks={parks} />}
+      {tab === 'apps' && isAdmin && <div className="space-y-3"><ShopApprovals /><AppsTab apps={apps} parks={parks} /></div>}
       {tab === 'drivers' && isAdmin && <DriversTab drivers={drivers} cfg={cfg} taxPeriods={taxPeriods} parks={parks} />}
       {tab === 'parks' && isAdmin && <ParksTab parks={parks} drivers={drivers} cfg={cfg} taxPeriods={taxPeriods} onView={setViewPark} />}
       {tab === 'prices' && isAdmin && <PricesTab cfg={cfg} drivers={drivers} taxPeriods={taxPeriods} />}

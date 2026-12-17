@@ -12,7 +12,7 @@ const TEXT = {
     soon: 'Телефон диспетчера скоро появится. Пока заказывайте в приложении.',
     passenger: 'Приложение пассажира', driver: 'Приложение водителя', download: 'Скачать',
     prices: 'Цены и тарифы', from: 'от 90 сом', join: 'Водителям: как подключиться',
-    staff: 'Вход для владельца и диспетчера', privacy: 'Конфиденциальность', offer: 'Оферта', rules: 'Правила'
+    partner: 'Кафе и магазинам: подключиться', staff: 'Вход для владельца и диспетчера', privacy: 'Конфиденциальность', offer: 'Оферта', rules: 'Правила'
   },
   KG: {
     title: 'Кыргызстан боюнча такси', cities: 'Бишкек, Ош, Кант жана башка шаарлар',
@@ -20,7 +20,7 @@ const TEXT = {
     soon: 'Диспетчердин телефону жакында чыгат. Азырынча тиркемеден буйрутма бериңиз.',
     passenger: 'Жүргүнчүнүн тиркемеси', driver: 'Айдоочунун тиркемеси', download: 'Жүктөө',
     prices: 'Баалар жана тарифтер', from: '90 сомдон', join: 'Айдоочуларга: кантип кошулуу керек',
-    staff: 'Ээси жана диспетчер үчүн кирүү', privacy: 'Купуялуулук', offer: 'Оферта', rules: 'Эрежелер'
+    partner: 'Кафе жана дүкөндөргө: кошулуу', staff: 'Ээси жана диспетчер үчүн кирүү', privacy: 'Купуялуулук', offer: 'Оферта', rules: 'Эрежелер'
   },
   EN: {
     title: 'Taxi across Kyrgyzstan', cities: 'Bishkek, Osh, Kant and other cities',
@@ -28,7 +28,7 @@ const TEXT = {
     soon: 'The dispatcher phone number is coming soon. For now, order in the app.',
     passenger: 'Passenger app', driver: 'Driver app', download: 'Download',
     prices: 'Prices and tariffs', from: 'from 90 som', join: 'Drivers: how to join',
-    staff: 'Owner and dispatcher sign-in', privacy: 'Privacy', offer: 'Offer', rules: 'Rules'
+    partner: 'For cafes and shops: join', staff: 'Owner and dispatcher sign-in', privacy: 'Privacy', offer: 'Offer', rules: 'Rules'
   }
 };
 
@@ -43,7 +43,7 @@ const storedLang = (): Lang => {
 
 const row = 'flex items-center justify-between gap-3 py-4 border-t border-neutral-200 text-left w-full';
 
-export const HomePage: React.FC<{ onDrivers: () => void; onOwner: () => void }> = ({ onDrivers, onOwner }) => {
+export const HomePage: React.FC<{ onDrivers: () => void; onOwner: () => void; onPartner: () => void }> = ({ onDrivers, onOwner, onPartner }) => {
   const [lang, setLang] = useState<Lang>(storedLang);
   const t = TEXT[lang];
   const pick = (l: Lang) => {
@@ -89,6 +89,7 @@ export const HomePage: React.FC<{ onDrivers: () => void; onOwner: () => void }> 
         <a href="/download.html?app=driver" className={row}><span className="font-semibold">{t.driver}</span><span className="font-bold text-[#00838f]">{t.download}</span></a>
         <a href="/download.html#prices" className={row}><span className="font-semibold">{t.prices}</span><span className="text-neutral-500">{t.from}</span></a>
         <button onClick={onDrivers} className={row}><span className="font-semibold">{t.join}</span><span aria-hidden="true">→</span></button>
+        <button onClick={onPartner} className={row}><span className="font-semibold">{t.partner}</span><span aria-hidden="true">→</span></button>
       </nav>
 
       <footer className="border-t border-neutral-200 pt-4 text-center space-y-3">
