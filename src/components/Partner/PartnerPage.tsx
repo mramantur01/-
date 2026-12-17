@@ -165,11 +165,12 @@ export const PartnerPage: React.FC<Props> = ({ authUser, onGoogleLogin, onExit }
 
           {tab === 'menu' && (
             <div className={`${card} space-y-2`}>
+              <div className="flex gap-2 text-xs text-neutral-500"><span className="flex-1">Название</span><span className="w-20">Цена, сом</span><span className="w-16">Сколько</span><span className="w-10" /></div>
               {form.menu.map((m, i) => (
                 <div key={i} className="flex gap-2">
-                  <input className={input} placeholder="Блюдо или товар" maxLength={40} value={m.name} onChange={(e) => setItem(i, { name: e.target.value })} />
-                  <input className={`${input} !w-24`} placeholder="сом" inputMode="numeric" value={m.price || ''} onChange={(e) => setItem(i, { price: Number(e.target.value.replace(/\D/g, '').slice(0, 6)) })} />
-                  <input className={`${input} !w-20 ${m.qty === 0 ? '!border-red-400' : ''}`} placeholder="кол-во" aria-label="Количество" inputMode="numeric" value={m.qty ?? ''} onChange={(e) => { const v = e.target.value.replace(/\D/g, '').slice(0, 4); setItem(i, { qty: v === '' ? undefined : Number(v) }); }} />
+                  <input className={`${input} flex-1 min-w-0`} placeholder="Блюдо или товар" maxLength={40} value={m.name} onChange={(e) => setItem(i, { name: e.target.value })} />
+                  <input className={`${input} !w-20 shrink-0`} placeholder="сом" inputMode="numeric" value={m.price || ''} onChange={(e) => setItem(i, { price: Number(e.target.value.replace(/\D/g, '').slice(0, 6)) })} />
+                  <input className={`${input} !w-16 shrink-0 ${m.qty === 0 ? '!border-red-400' : ''}`} placeholder="кол-во" aria-label="Количество" inputMode="numeric" value={m.qty ?? ''} onChange={(e) => { const v = e.target.value.replace(/\D/g, '').slice(0, 4); setItem(i, { qty: v === '' ? undefined : Number(v) }); }} />
                   <button className={btnRed} aria-label="Удалить" onClick={() => set({ menu: form.menu.filter((_, n) => n !== i) })}>✕</button>
                 </div>
               ))}
