@@ -335,7 +335,7 @@ export const driverFromDoc = (uid: string, x: any): DriverRow => ({
 });
 
 export function watchDrivers(onData: (d: DriverRow[]) => void, onError: (e: Error) => void) {
-  const q = query(collection(db, 'roles'), where('role', 'in', ['driver', 'driver_blocked']), limit(30000));
+  const q = query(collection(db, 'roles'), where('role', 'in', ['driver', 'driver_blocked']), limit(10000) /* Firestore allows no more */);
   return onSnapshot(
     q,
     (s) =>
