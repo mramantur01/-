@@ -158,18 +158,20 @@ export function watchParks(onData: (p: Park[]) => void, onError: (e: Error) => v
   };
   push();
   const a = onSnapshot(collection(db, 'parks'), (s) => { parks = s.docs.map((d) => parkFrom(d.id, d.data())); push(); }, onError);
-  const b = onSnapshot(collection(db, 'park_invites'), (s) => { emails = Object.fromEntries(s.docs.map((d) => [d.data().parkId, d.id])); push(); }, onError);
+  const b = onSnapshot(collection(db, 'park_invites'), (s) => { emails = Object.fromEntries(s.docs.filter((d) => !d.data().role || d.data().role === 'director').map((d) => [d.data().parkId, d.id])); push(); }, onError);
   return () => { a(); b(); };
 }
 
 /** The park this account directs, or null. */
-export async function fetchMyPark(email: string | null): Promise<string | null> {
+export async function fetchMyPark(email: string | null): Promise<{ parkId: string; role: 'director' | 'dispatcher' | 'accountant' } | null> {
   if (!email) return null;
   try {
-    const parkId = (await getDoc(doc(db, 'park_invites', email.toLowerCase()))).data()?.parkId;
+    const invite = (await getDoc(doc(db, 'park_invites', email.toLowerCase()))).data();
+    const parkId = invite?.parkId;
     if (!parkId) return null;
     const park = (await getDoc(doc(db, 'parks', parkId))).data();
-    return park && park.active !== false ? parkId : null;
+    const role = invite?.role === 'dispatcher' || invite?.role === 'accountant' ? invite.role : 'director';
+    return park && park.active !== false ? { parkId, role } : null;
   } catch {
     return null;
   }

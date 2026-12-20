@@ -26,7 +26,8 @@ import {
   watchTax
 } from '../../services/ownerService';
 import { ParkBankSection } from './ParkBankSection';
-import { ParkBonusTab, ParkCars, ParkChat, ParkQuality, ParkReports, ParkPayoutQueue, ParkRequisites, ParkUnanswered, ParkVerify, ParkWithdraw } from './ParkExtras';
+import type { ParkRole } from '../../services/parkTeamService';
+import { ParkBonusTab, ParkCars, ParkChat, ParkQuality, ParkReports, ParkPayoutQueue, ParkRequisites, ParkStaff, ParkUnanswered, ParkVerify, ParkWithdraw } from './ParkExtras';
 import {
   PARK_LIMIT,
   Candidate,
@@ -284,9 +285,16 @@ const ParkForm: React.FC<{ park: Park | null; onClose: () => void; onDone: (m: s
 };
 
 // ------------------------------------------------------------------ the park's own page
-type ParkTab = 'live' | 'drivers' | 'new' | 'news' | 'money' | 'sos' | 'reports' | 'cars' | 'quality' | 'chat' | 'bonus' | 'verify';
+type ParkTab = 'live' | 'drivers' | 'new' | 'news' | 'money' | 'sos' | 'reports' | 'cars' | 'quality' | 'chat' | 'bonus' | 'verify' | 'team';
 
-export const ParkPanel: React.FC<{ parkId: string; onExit: () => void; asOwner?: boolean }> = ({ parkId, onExit, asOwner }) => {
+/** What a park's staff member may not use: the owner of the park can still do all. */
+const ROLE_DENIED: Record<ParkRole, ParkPerm[]> = {
+  director: [],
+  dispatcher: ['earnings', 'withdraw', 'percent'],
+  accountant: ['map', 'sos', 'candidates', 'verify', 'block', 'news', 'tariffs', 'remove', 'docsEdit', 'assign', 'approve']
+};
+
+export const ParkPanel: React.FC<{ parkId: string; onExit: () => void; asOwner?: boolean; role?: ParkRole }> = ({ parkId, onExit, asOwner, role = 'director' }) => {
   const demo = isDemoId(parkId);
   const [tab, setTab] = useState<ParkTab>('live');
   const [park, setPark] = useState<Park | null>(demo ? demoParks().find((p) => p.id === parkId) || null : null);
@@ -301,7 +309,7 @@ export const ParkPanel: React.FC<{ parkId: string; onExit: () => void; asOwner?:
   const [error, setError] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [tariffsFor, setTariffsFor] = useState<DriverRow | null>(null);
-  const can = (key: ParkPerm) => parkCan(park, key);
+  const can = (key: ParkPerm) => parkCan(park, key) && !ROLE_DENIED[role].includes(key);
   const seesDrivers = !!park && can('drivers');
   const onErr = (e: Error) => setError(e.message);
 
@@ -385,12 +393,13 @@ export const ParkPanel: React.FC<{ parkId: string; onExit: () => void; asOwner?:
     ['new', 'Регистрация водителя', 0, can('candidates')],
     ['news', 'Объявления', 0, can('news')],
     ['money', 'Деньги', 0, can('earnings') || can('percent')],
-    ['reports', 'Отчёты', 0, seesDrivers && (can('orders') || can('earnings'))],
+    ['reports', 'Отчёты', 0, seesDrivers && role !== 'dispatcher' && (can('orders') || can('earnings'))],
     ['verify', 'Проверка', 0, can('verify')],
     ['cars', 'Машины', 0, seesDrivers],
     ['quality', 'Качество', 0, seesDrivers && can('orders')],
-    ['bonus', 'Бонусы', 0, seesDrivers && can('orders')],
+    ['bonus', 'Бонусы', 0, seesDrivers && can('orders') && role !== 'dispatcher'],
     ['chat', asOwner ? 'Сообщения' : 'Связь', 0, !!park],
+    ['team', 'Сотрудники', 0, !!park && (role === 'director' || !!asOwner)],
     ['sos', 'SOS', waitingSos, seesDrivers && can('sos')]
   ] as [ParkTab, string, number, boolean][]).filter((x) => x[3]);
   const current: ParkTab | undefined = tabs.some((x) => x[0] === tab) ? tab : tabs[0]?.[0];
@@ -518,7 +527,8 @@ export const ParkPanel: React.FC<{ parkId: string; onExit: () => void; asOwner?:
 
       {current === 'reports' && <ParkReports parkId={parkId} drivers={drivers} rides={rides} rates={rates} money={can('earnings')} />}
       {current === 'verify' && <ParkVerify parkId={parkId} demo={demo} />}
-      {current === 'cars' && <ParkCars drivers={drivers} online={online} docs={can('docsView') || can('docsEdit')} />}
+      {current === 'cars' && <ParkCars parkId={parkId} drivers={drivers} online={online} docs={can('docsView') || can('docsEdit')} canEdit={role !== 'accountant'} demo={demo} />}
+      {current === 'team' && <ParkStaff parkId={parkId} demo={demo} />}
       {current === 'quality' && <ParkQuality drivers={drivers} rides={rides} />}
       {current === 'bonus' && <ParkBonusTab parkId={parkId} drivers={drivers} rides={rides} demo={demo} onAnnounce={can('news') && !demo ? (text) => sendParkNews(parkId, text) : undefined} />}
       {current === 'chat' && <ParkChat parkId={parkId} asOwner={asOwner} demo={demo} />}

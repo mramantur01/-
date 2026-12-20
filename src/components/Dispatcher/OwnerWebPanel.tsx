@@ -133,7 +133,7 @@ export const OwnerWebPanel: React.FC<Props> = ({ authUser, onGoogleLogin, onExit
   const [taxPeriods, setTaxPeriods] = useState<TaxPeriod[]>([]);
   const [parks, setParks] = useState<Park[]>([]);
   /** Park this account directs (undefined while checking). */
-  const [myPark, setMyPark] = useState<string | null | undefined>(undefined);
+  const [myPark, setMyPark] = useState<Awaited<ReturnType<typeof fetchMyPark>> | undefined>(undefined);
   /** The owner looking at a park's own page. */
   const [viewPark, setViewPark] = useState<string | null>(null);
 
@@ -186,7 +186,7 @@ export const OwnerWebPanel: React.FC<Props> = ({ authUser, onGoogleLogin, onExit
   }
   if (role === undefined) return <Gate title="Проверяем доступ…" onExit={onExit} />;
   if (!isStaff && myPark === undefined) return <Gate title="Проверяем доступ…" onExit={onExit} />;
-  if (!isStaff && myPark) return <ParkPanel parkId={myPark} onExit={onExit} />;
+  if (!isStaff && myPark) return <ParkPanel parkId={myPark.parkId} role={myPark.role} onExit={onExit} />;
   if (isAdmin && viewPark) return <ParkPanel parkId={viewPark} onExit={() => setViewPark(null)} asOwner />;
   if (!isStaff) {
     return (

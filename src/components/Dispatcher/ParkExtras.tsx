@@ -3,6 +3,7 @@ import React, { useEffect, useState } from 'react';
 import { AppRide, DocDate, DriverApplication, DriverLocation, DriverRow, PHOTO_TITLES, daysLeft, fetchPhotos, parkChecksApplication, watchParkApplications } from '../../services/ownerService';
 import { ParkBank, ParkPayout, requestParkWithdrawal, settleParkPayout, watchParkBank, watchParkPayouts } from '../../services/parkJoinService';
 import { requestParkPayout, watchPayoutOn } from '../../services/parkService';
+import { ParkCar, ROLE_NOTES, ROLE_TITLES, StaffMember, addParkStaff, addRentPayment, deleteParkCar, rentOwed, removeParkStaff, saveParkCar, watchParkCars, watchParkStaff } from '../../services/parkTeamService';
 import type { ParkRate } from '../../services/parkService';
 import { ChatMessage, ParkBonus, saveParkBonus, sendParkChat, watchParkBonus, watchParkChat } from '../../services/parkChatService';
 import { btn, btnDark, btnRed, card, Chips, fmt, input, Kpi, som } from './panelUi';
@@ -73,30 +74,145 @@ export const ParkReports: React.FC<{ parkId: string; drivers: DriverRow[]; rides
 };
 
 const DOCS: [DocDate, string][] = [['insuranceUntil', 'Страховка'], ['inspectionUntil', 'Техосмотр'], ['taxiLicenseUntil', 'Лицензия']];
-
-export const ParkCars: React.FC<{ drivers: DriverRow[]; online: DriverLocation[]; docs: boolean }> = ({ drivers, online, docs }) => {
-  if (!drivers.length) return empty('Машин пока нет: они появятся вместе с водителями.');
+const dateLine = (label: string, until: string) => {
+  const left = daysLeft(until);
   return (
-    <div className="grid md:grid-cols-2 gap-3">
-      {drivers.map((d) => {
-        const on = online.find((c) => c.id === d.uid);
-        return (
-          <div key={d.uid} className={card}>
-            <div className="font-bold">{d.car || 'Машина не указана'}</div>
-            <div className="text-sm text-neutral-600">{d.plate || 'без номера'}</div>
-            <div className="text-xs text-neutral-500">Водитель: {d.name}</div>
-            <div className={`text-xs font-semibold ${on ? 'text-emerald-700' : 'text-neutral-400'}`}>{on ? (on.busy ? '● на заказе' : '● на линии') : '● не в сети'}</div>
-            {docs && DOCS.map(([field, label]) => {
-              const left = daysLeft(d[field]);
-              return (
-                <div key={field} className={`text-xs ${left !== null && left <= 14 ? 'text-red-700 font-semibold' : 'text-neutral-500'}`}>
-                  {label}: {left === null ? 'не указана' : left < 0 ? `закончилась ${d[field]}` : left <= 14 ? `осталось дней: ${left}` : `до ${d[field]}`}
-                </div>
-              );
-            })}
+    <div className={`text-xs ${left !== null && left <= 14 ? 'text-red-700 font-semibold' : 'text-neutral-500'}`}>
+      {label}: {left === null ? 'не указана' : left < 0 ? `закончилась ${until}` : left <= 14 ? `осталось дней: ${left}` : `до ${until}`}
+    </div>
+  );
+};
+const NO_CAR: Omit<ParkCar, 'id'> = { name: '', plate: '', year: 0, driverUid: '', rentPerDay: 0, rentFrom: 0, rentPaidSom: 0, insuranceUntil: '', inspectionUntil: '' };
+
+export const ParkCars: React.FC<{ parkId: string; drivers: DriverRow[]; online: DriverLocation[]; docs: boolean; canEdit: boolean; demo: boolean }> = ({ parkId, drivers, online, docs, canEdit, demo }) => {
+  const [cars, setCars] = useState<ParkCar[]>([]);
+  const [edit, setEdit] = useState<{ id: string | null; car: Omit<ParkCar, 'id'> } | null>(null);
+  const [msg, setMsg] = useState('');
+  useEffect(() => {
+    if (!demo) return watchParkCars(parkId, setCars, () => setMsg('Не удалось загрузить машины.'));
+  }, [parkId, demo]);
+  const nameOf = (uid: string) => drivers.find((d) => d.uid === uid)?.name || 'водитель не найден';
+  const set = (part: Partial<Omit<ParkCar, 'id'>>) => setEdit(edit && { ...edit, car: { ...edit.car, ...part } });
+  const save = () => {
+    const c = edit!.car;
+    if (c.name.trim().length < 2) return setMsg('Напишите марку и модель.');
+    if (c.plate.trim().length < 4) return setMsg('Напишите госномер.');
+    if (c.rentPerDay > 0 && !c.driverUid) return setMsg('Аренда нужна, только если машину взял водитель.');
+    // A new driver starts a new rent period from now.
+    const old = cars.find((x) => x.id === edit!.id);
+    const next = c.driverUid !== (old?.driverUid || '') ? { ...c, rentFrom: c.driverUid ? Date.now() : 0, rentPaidSom: 0 } : c;
+    saveParkCar(parkId, edit!.id, next).then(() => { setEdit(null); setMsg('Сохранено'); }).catch(() => setMsg('Не сохранилось. Проверьте интернет.'));
+  };
+  const pay = (c: ParkCar) => {
+    const typed = window.prompt(`Сколько сом принято за аренду от ${nameOf(c.driverUid)}?`, String(Math.max(0, rentOwed(c))));
+    const n = Math.round(Number(typed));
+    if (typed && n > 0) addRentPayment(c.id, c.rentPaidSom + n).then(() => setMsg('Оплата записана')).catch(() => setMsg('Не записалось.'));
+  };
+  const own = new Set(cars.map((c) => c.plate.replace(/\s/g, '').toUpperCase()));
+  const rest = drivers.filter((d) => !own.has(d.plate.replace(/\s/g, '').toUpperCase()));
+  return (
+    <div className="space-y-3">
+      {canEdit && !demo && !edit && <button className={btnDark} onClick={() => { setEdit({ id: null, car: NO_CAR }); setMsg(''); }}>+ Добавить машину парка</button>}
+      {msg && <div className="p-3 rounded-xl bg-emerald-50 text-emerald-800 text-sm">{msg}</div>}
+      {edit && (
+        <div className={`${card} space-y-2`}>
+          <div className="font-bold">{edit.id ? 'Изменить машину' : 'Новая машина парка'}</div>
+          <input className={input} placeholder="Марка и модель, например Toyota Camry" aria-label="Марка и модель" value={edit.car.name} onChange={(e) => set({ name: e.target.value })} />
+          <div className="grid grid-cols-2 gap-2">
+            <input className={input} placeholder="Госномер" aria-label="Госномер" value={edit.car.plate} onChange={(e) => set({ plate: e.target.value })} />
+            <input className={input} inputMode="numeric" placeholder="Год" aria-label="Год" value={edit.car.year || ''} onChange={(e) => set({ year: Number(e.target.value.replace(/\D/g, '').slice(0, 4)) })} />
+            <input className={input} placeholder="Страховка до ДД.ММ.ГГГГ" aria-label="Страховка до" value={edit.car.insuranceUntil} onChange={(e) => set({ insuranceUntil: e.target.value })} />
+            <input className={input} placeholder="Техосмотр до ДД.ММ.ГГГГ" aria-label="Техосмотр до" value={edit.car.inspectionUntil} onChange={(e) => set({ inspectionUntil: e.target.value })} />
           </div>
-        );
-      })}
+          <select className={input} aria-label="Водитель" value={edit.car.driverUid} onChange={(e) => set({ driverUid: e.target.value, ...(e.target.value ? {} : { rentPerDay: 0 }) })}>
+            <option value="">Машина свободна</option>
+            {drivers.map((d) => <option key={d.uid} value={d.uid}>{d.name}</option>)}
+          </select>
+          {edit.car.driverUid && <input className={input} inputMode="numeric" placeholder="Аренда в день, сом (0: без аренды)" aria-label="Аренда в день" value={edit.car.rentPerDay || ''} onChange={(e) => set({ rentPerDay: Number(e.target.value.replace(/\D/g, '').slice(0, 6)) })} />}
+          <div className="flex gap-2"><button className={btnDark} onClick={save}>Сохранить</button><button className={btn} onClick={() => setEdit(null)}>Отмена</button></div>
+        </div>
+      )}
+      {cars.length > 0 && <div className="text-sm font-bold">Машины парка</div>}
+      <div className="grid md:grid-cols-2 gap-3">
+        {cars.map((c) => {
+          const owed = rentOwed(c);
+          return (
+            <div key={c.id} className={card}>
+              <div className="font-bold">{c.name}{c.year ? `, ${c.year}` : ''}</div>
+              <div className="text-sm text-neutral-600">{c.plate}</div>
+              <div className="text-xs text-neutral-500">{c.driverUid ? `У водителя: ${nameOf(c.driverUid)}` : 'Свободна'}</div>
+              {dateLine('Страховка', c.insuranceUntil)}
+              {dateLine('Техосмотр', c.inspectionUntil)}
+              {c.driverUid && c.rentPerDay > 0 && (
+                <div className={`text-sm mt-1 ${owed > 0 ? 'text-red-700 font-semibold' : 'text-emerald-700'}`}>
+                  Аренда {som(c.rentPerDay)} в день • {owed > 0 ? `долг ${som(owed)}` : owed < 0 ? `оплачено вперёд ${som(-owed)}` : 'без долга'}
+                </div>
+              )}
+              {canEdit && (
+                <div className="flex flex-wrap gap-2 mt-2">
+                  <button className={`${btn} !py-1`} onClick={() => { setEdit({ id: c.id, car: { ...c } }); setMsg(''); }}>Изменить</button>
+                  {c.driverUid && c.rentPerDay > 0 && <button className={`${btn} !py-1`} onClick={() => pay(c)}>Принять оплату</button>}
+                  <button className={`${btn} !py-1`} onClick={() => window.confirm(`Убрать машину ${c.name} ${c.plate}?`) && deleteParkCar(c.id).catch(() => setMsg('Не удалилось.'))}>Убрать</button>
+                </div>
+              )}
+              {!canEdit && c.driverUid && c.rentPerDay > 0 && <button className={`${btn} !py-1 mt-2`} onClick={() => pay(c)}>Принять оплату</button>}
+            </div>
+          );
+        })}
+      </div>
+      {rest.length > 0 && <div className="text-sm font-bold">Машины водителей</div>}
+      {!cars.length && !rest.length && <div className={`${card} text-sm text-neutral-500`}>Машин пока нет.</div>}
+      <div className="grid md:grid-cols-2 gap-3">
+        {rest.map((d) => {
+          const on = online.find((c) => c.id === d.uid);
+          return (
+            <div key={d.uid} className={card}>
+              <div className="font-bold">{d.car || 'Машина не указана'}</div>
+              <div className="text-sm text-neutral-600">{d.plate || 'без номера'}</div>
+              <div className="text-xs text-neutral-500">Водитель: {d.name}</div>
+              <div className={`text-xs font-semibold ${on ? 'text-emerald-700' : 'text-neutral-400'}`}>{on ? (on.busy ? '● на заказе' : '● на линии') : '● не в сети'}</div>
+              {docs && DOCS.map(([field, label]) => <React.Fragment key={field}>{dateLine(label, d[field])}</React.Fragment>)}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+};
+
+/** The director lets staff in by e-mail, each with a role that limits what they see. */
+export const ParkStaff: React.FC<{ parkId: string; demo: boolean }> = ({ parkId, demo }) => {
+  const [list, setList] = useState<StaffMember[]>([]);
+  const [email, setEmail] = useState('');
+  const [role, setRole] = useState<'dispatcher' | 'accountant'>('dispatcher');
+  const [msg, setMsg] = useState('');
+  useEffect(() => {
+    if (!demo) return watchParkStaff(parkId, setList, () => setMsg('Не удалось загрузить сотрудников.'));
+  }, [parkId, demo]);
+  const add = (e: React.FormEvent) => {
+    e.preventDefault();
+    const mail = email.trim().toLowerCase();
+    if (!/^[^@\s/]+@[^@\s/]+\.[^@\s/]+$/.test(mail)) return setMsg('Напишите почту сотрудника.');
+    if (demo) return setMsg('Это пример: сотрудники не добавляются.');
+    addParkStaff(parkId, mail, role).then(() => { setEmail(''); setMsg('Добавлен. Пусть войдёт на сайт этой почтой.'); }).catch(() => setMsg('Не получилось: эта почта уже занята другим парком или нет доступа.'));
+  };
+  return (
+    <div className={`${card} space-y-3`}>
+      <div className="font-bold">Сотрудники парка</div>
+      <form className="space-y-2" onSubmit={add}>
+        <input className={input} type="email" placeholder="Почта сотрудника" aria-label="Почта сотрудника" value={email} onChange={(e) => setEmail(e.target.value)} />
+        <Chips<'dispatcher' | 'accountant'> items={[['dispatcher', 'Диспетчер'], ['accountant', 'Бухгалтер']]} value={role} onChange={setRole} />
+        <div className="text-xs text-neutral-500">{ROLE_NOTES[role]}.</div>
+        <button className={`${btnDark} w-full`}>Добавить</button>
+      </form>
+      {msg && <div className="text-sm text-neutral-600">{msg}</div>}
+      {list.length === 0 && <div className="text-sm text-neutral-500">Сотрудников пока нет. Вы входите как директор.</div>}
+      {list.map((m) => (
+        <div key={m.email} className="flex justify-between items-center gap-2 border-t border-neutral-100 pt-2 text-sm">
+          <div><div className="font-semibold">{m.email}</div><div className="text-xs text-neutral-500">{ROLE_TITLES[m.role]}</div></div>
+          <button className={`${btn} !py-1`} onClick={() => window.confirm(`Закрыть доступ для ${m.email}?`) && removeParkStaff(m.email).catch(() => setMsg('Не удалилось.'))}>Убрать</button>
+        </div>
+      ))}
     </div>
   );
 };
