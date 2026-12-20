@@ -1,7 +1,8 @@
 /** The park cabinet's extra sections: reports, cars, driver quality, chat with the owner, weekly goal. */
 import React, { useEffect, useState } from 'react';
 import { AppRide, DocDate, DriverApplication, DriverLocation, DriverRow, PHOTO_TITLES, daysLeft, fetchPhotos, parkChecksApplication, watchParkApplications } from '../../services/ownerService';
-import { ParkBank, watchParkBank } from '../../services/parkJoinService';
+import { ParkBank, ParkPayout, requestParkWithdrawal, settleParkPayout, watchParkBank, watchParkPayouts } from '../../services/parkJoinService';
+import { requestParkPayout, watchPayoutOn } from '../../services/parkService';
 import type { ParkRate } from '../../services/parkService';
 import { ChatMessage, ParkBonus, saveParkBonus, sendParkChat, watchParkBonus, watchParkChat } from '../../services/parkChatService';
 import { btn, btnDark, btnRed, card, Chips, fmt, input, Kpi, som } from './panelUi';
@@ -340,6 +341,85 @@ export const ParkRequisites: React.FC<{ parkId: string }> = ({ parkId }) => {
     <div className="text-xs text-neutral-600">
       Куда отправить: {b.holder}, {b.kind === 'phone' ? b.phone : `${b.bank}, счёт ${b.account}, БИК ${b.bik}, ИНН ${b.inn}`}{' '}
       <span className={b.confirmed ? 'text-emerald-700' : 'text-amber-700 font-semibold'}>{b.confirmed ? '(подтверждены)' : '(ждут подтверждения)'}</span>
+    </div>
+  );
+};
+
+const where = (b: { kind: string; phone: string; bank: string; account: string; holder: string }) =>
+  b.kind === 'phone' ? `${b.holder}, ${b.phone}` : `${b.holder}, ${b.bank}, счёт ${b.account}`;
+const PAYOUT_TEXT = { pending: 'ждёт перевода', paid: 'переведено', rejected: 'отклонено' };
+
+/** The park takes out its share: all of it or a part, to the confirmed card number or account. */
+export const ParkWithdraw: React.FC<{ parkId: string; share: number; demo: boolean; onMessage: (t: string) => void }> = ({ parkId, share, demo, onMessage }) => {
+  const [bank, setBank] = useState<ParkBank | null | undefined>(undefined);
+  const [list, setList] = useState<ParkPayout[]>([]);
+  const [auto, setAuto] = useState(false);
+  const [sum, setSum] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (demo) { setBank(null); return; }
+    const us = [watchParkBank(parkId, setBank, () => setBank(null)), watchParkPayouts(parkId, setList, () => {}), watchPayoutOn(setAuto)];
+    return () => us.forEach((u) => u());
+  }, [parkId, demo]);
+  const waiting = list.filter((p) => p.status === 'pending').reduce((n, p) => n + p.amountSom, 0);
+  const free = Math.max(0, Math.floor(share - waiting));
+  const amount = Number(sum);
+  const ready = bank?.confirmed === true;
+  const send = () => {
+    if (!ready || !bank) return;
+    if (!(amount >= 100 && amount <= free)) return onMessage(`Сумма от 100 до ${som(free)}`);
+    if (!window.confirm(`Вывести ${som(amount)}?\n${where(bank)}`)) return;
+    setBusy(true);
+    // The bank sends at once when it is connected; otherwise the owner gets a request and transfers by hand.
+    const job = auto && bank.kind === 'phone'
+      ? requestParkPayout(amount, bank.phone).then((r) => onMessage(r === 'sent' ? `Деньги отправлены: ${som(amount)}` : 'Перевод проверяется. Владелец свяжется с вами.'))
+      : requestParkWithdrawal(parkId, amount, bank).then(() => onMessage('Заявка отправлена владельцу. Он переведёт деньги и отметит выплату.'));
+    job.then(() => setSum('')).catch((e) => onMessage(e.message || 'Не получилось. Попробуйте позже.')).finally(() => setBusy(false));
+  };
+  return (
+    <div className={`${card} space-y-2`}>
+      <div className="font-bold">Вывести свою долю</div>
+      <div className="text-sm">Можно вывести: <b>{som(free)}</b>{waiting > 0 && <span className="text-neutral-500"> (ещё {som(waiting)} уже ждёт перевода)</span>}</div>
+      {!ready ? (
+        <div className="text-sm text-amber-700">{bank ? 'Реквизиты ждут подтверждения владельца.' : 'Сначала привяжите карту или расчётный счёт выше.'}</div>
+      ) : (
+        <>
+          <div className="text-sm text-neutral-600">Куда: {where(bank!)}</div>
+          <div className="flex flex-wrap gap-2">
+            <input className={`${input} !w-40`} inputMode="numeric" placeholder="Сумма, сом" aria-label="Сумма" value={sum} onChange={(e) => setSum(e.target.value.replace(/\D/g, '').slice(0, 7))} />
+            <button className={btn} disabled={free < 100} onClick={() => setSum(String(free))}>Вся сумма</button>
+            <button className={btnDark} disabled={busy || demo} onClick={send}>{busy ? 'Отправляем…' : 'Вывести'}</button>
+          </div>
+        </>
+      )}
+      {list.slice(0, 5).map((p) => (
+        <div key={p.id} className="flex justify-between gap-2 border-t border-neutral-100 pt-1 text-sm">
+          <span>{som(p.amountSom)} • {fmt(p.createdAt)}</span>
+          <span className={p.status === 'paid' ? 'text-emerald-700' : p.status === 'rejected' ? 'text-red-700' : 'text-amber-700'}>{PAYOUT_TEXT[p.status]}{p.note ? `: ${p.note}` : ''}</span>
+        </div>
+      ))}
+    </div>
+  );
+};
+
+/** The owner's list of parks: requests that wait for a transfer. */
+export const ParkPayoutQueue: React.FC<{ parkId: string; onMessage: (t: string) => void }> = ({ parkId, onMessage }) => {
+  const [list, setList] = useState<ParkPayout[]>([]);
+  useEffect(() => watchParkPayouts(parkId, setList, () => {}), [parkId]);
+  const waiting = list.filter((p) => p.status === 'pending');
+  if (!waiting.length) return null;
+  return (
+    <div className="rounded-xl bg-amber-50 p-3 space-y-2">
+      {waiting.map((p) => (
+        <div key={p.id} className="text-sm">
+          <div className="font-bold">Просят вывести {som(p.amountSom)} • {fmt(p.createdAt)}</div>
+          <div>Куда: {where(p.to)}{p.to.kind === 'account' ? `, БИК ${p.to.bik}, ИНН ${p.to.inn}` : ''}</div>
+          <div className="flex gap-2 mt-1">
+            <button className={btnDark} onClick={() => window.confirm(`Вы перевели ${som(p.amountSom)} на эти реквизиты?`) && settleParkPayout(p, true, '').then(() => onMessage('Выплата записана')).catch((e) => onMessage(e.message))}>Я перевёл</button>
+            <button className={btnRed} onClick={() => { const why = window.prompt('Почему отказываете? Парк увидит текст.'); if (why?.trim()) settleParkPayout(p, false, why).then(() => onMessage('Заявка отклонена')).catch((e) => onMessage(e.message)); }}>Отказать</button>
+          </div>
+        </div>
+      ))}
     </div>
   );
 };

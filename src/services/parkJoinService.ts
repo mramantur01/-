@@ -3,7 +3,7 @@
  * Approving creates the park and lets the director's Google e-mail into the park cabinet.
  * Bank details are where the owner sends the park's share. Access: firestore.rules.
  */
-import { collection, doc, getDoc, getDocs, onSnapshot, serverTimestamp, setDoc, writeBatch } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, increment, onSnapshot, query, serverTimestamp, setDoc, where, writeBatch } from 'firebase/firestore';
 import { auth, db } from '../firebase';
 
 export interface BankDetails {
@@ -196,3 +196,48 @@ export const saveParkBank = (parkId: string, b: BankDetails) =>
 
 export const confirmParkBank = (parkId: string, b: BankDetails) =>
   setDoc(doc(db, 'park_bank', parkId), { ...bankFields(b), confirmed: true, updatedAt: serverTimestamp() });
+
+/** A park asks the owner to send part of its share to the confirmed details; the owner marks it paid. */
+export interface ParkPayout {
+  id: string;
+  parkId: string;
+  amountSom: number;
+  to: BankDetails;
+  status: 'pending' | 'paid' | 'rejected';
+  note: string;
+  createdAt: number;
+}
+
+export const watchParkPayouts = (parkId: string, onData: (p: ParkPayout[]) => void, onError: (e: Error) => void) =>
+  onSnapshot(
+    query(collection(db, 'park_payouts'), where('parkId', '==', parkId)),
+    (s) =>
+      onData(
+        s.docs
+          .map((d) => {
+            const x = d.data({ serverTimestamps: 'estimate' });
+            return {
+              id: d.id,
+              parkId,
+              amountSom: Number(x.amountSom) || 0,
+              to: bankFrom(x.to),
+              status: x.status === 'paid' || x.status === 'rejected' ? x.status as 'paid' | 'rejected' : 'pending' as const,
+              note: x.note || '',
+              createdAt: x.createdAt?.toMillis?.() || Date.now()
+            };
+          })
+          .sort((a, b) => b.createdAt - a.createdAt)
+      ),
+    onError
+  );
+
+export const requestParkWithdrawal = (parkId: string, amountSom: number, to: BankDetails) =>
+  setDoc(doc(collection(db, 'park_payouts')), { parkId, amountSom: Math.round(amountSom), to: bankFields(to), status: 'pending', createdAt: serverTimestamp() });
+
+/** Paid: the amount is also added to what the park has received, so the balance goes down. */
+export async function settleParkPayout(p: ParkPayout, paid: boolean, note: string): Promise<void> {
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'park_payouts', p.id), { status: paid ? 'paid' : 'rejected', note: note.trim().slice(0, 200), paidAt: serverTimestamp() });
+  if (paid) batch.set(doc(db, 'park_balances', p.parkId), { paidSom: increment(p.amountSom), updatedAt: serverTimestamp() }, { merge: true });
+  await batch.commit();
+}

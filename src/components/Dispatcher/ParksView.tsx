@@ -26,7 +26,7 @@ import {
   watchTax
 } from '../../services/ownerService';
 import { ParkBankSection } from './ParkBankSection';
-import { ParkBonusTab, ParkCars, ParkChat, ParkQuality, ParkReports, ParkRequisites, ParkUnanswered, ParkVerify } from './ParkExtras';
+import { ParkBonusTab, ParkCars, ParkChat, ParkQuality, ParkReports, ParkPayoutQueue, ParkRequisites, ParkUnanswered, ParkVerify, ParkWithdraw } from './ParkExtras';
 import {
   PARK_LIMIT,
   Candidate,
@@ -144,6 +144,7 @@ const ParkRow: React.FC<{
           <div className="font-black">{park.name} {!park.active && <span className="text-xs text-red-700">отключён</span>}</div>
           {!isDemoId(park.id) && <ParkUnanswered parkId={park.id} />}
           {!isDemoId(park.id) && <ParkRequisites parkId={park.id} />}
+          {!isDemoId(park.id) && <ParkPayoutQueue parkId={park.id} onMessage={onMessage} />}
           <div className="text-xs text-neutral-500">{park.email || 'адрес директора не задан'} • водителей: {count}</div>
         </div>
         <div className="text-sm text-right">Берёт <b>{currentPercent(rates)}%</b> из разрешённых {park.maxPercent}%</div>
@@ -534,7 +535,7 @@ export const ParkPanel: React.FC<{ parkId: string; onExit: () => void; asOwner?:
             <Kpi label="Ещё должны вам" value={som(earned - money.paidSom)} note="" />
           </div>}
           {can('earnings') && <ParkBankSection parkId={parkId} asOwner={asOwner} />}
-          {can('earnings') && can('withdraw') && <ParkPayoutForm max={earned - money.paidSom} onMessage={setMsg} />}
+          {can('earnings') && can('withdraw') && <ParkWithdraw parkId={parkId} share={earned - money.paidSom} demo={demo} onMessage={setMsg} />}
           <p className="text-xs text-neutral-500">Водители платят всё владельцу KG Taxi, а он отдаёт вам вашу долю. Доля считается с каждой выполненной поездки.</p>
         </div>
       )}
@@ -695,34 +696,3 @@ const Candidates: React.FC<{ parkId: string; drivers: DriverRow[] }> = ({ parkId
   );
 };
 
-/** The park sends its share to the card linked to a phone number. Hidden until the bank is connected. */
-function ParkPayoutForm({ max, onMessage }: { max: number; onMessage: (t: string) => void }) {
-  const [on, setOn] = useState(false);
-  const [sum, setSum] = useState('');
-  const [digits, setDigits] = useState('');
-  const [busy, setBusy] = useState(false);
-  useEffect(() => watchPayoutOn(setOn), []);
-  if (!on || max < 100) return null;
-  const amount = Number(sum);
-  const send = () => {
-    if (!(amount >= 100 && amount <= max)) return onMessage(`Сумма от 100 до ${som(max)}`);
-    if (digits.length !== 9) return onMessage('Номер телефона: 9 цифр после +996');
-    if (!window.confirm(`Отправить ${som(amount)} на +996${digits}?`)) return;
-    setBusy(true);
-    requestParkPayout(amount, `+996${digits}`)
-      .then((r) => { setSum(''); onMessage(r === 'sent' ? `Деньги отправлены: ${som(amount)}` : 'Перевод проверяется. Владелец свяжется с вами.'); })
-      .catch((e) => onMessage(e.message))
-      .finally(() => setBusy(false));
-  };
-  return (
-    <div className="bg-white rounded-2xl p-3 space-y-2">
-      <div className="font-bold">Вывести свою долю</div>
-      <input className="w-full border border-neutral-300 rounded-xl px-3 py-2" inputMode="numeric" placeholder={`Сумма, до ${max}`} value={sum} onChange={(e) => setSum(e.target.value.replace(/\D/g, '').slice(0, 6))} />
-      <div className="flex items-center gap-2">
-        <span className="text-sm text-neutral-500">+996</span>
-        <input className="flex-1 border border-neutral-300 rounded-xl px-3 py-2" inputMode="numeric" placeholder="Телефон вашей карты" value={digits} onChange={(e) => setDigits(e.target.value.replace(/\D/g, '').slice(0, 9))} />
-      </div>
-      <button className="w-full rounded-xl bg-neutral-900 text-white py-2 font-bold disabled:opacity-50" disabled={busy} onClick={send}>{busy ? 'Отправляем…' : 'Вывести'}</button>
-    </div>
-  );
-}
