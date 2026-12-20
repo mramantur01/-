@@ -397,9 +397,9 @@ export const ParkPanel: React.FC<{ parkId: string; onExit: () => void; asOwner?:
     ['verify', 'Проверка', 0, can('verify')],
     ['cars', 'Машины', 0, seesDrivers],
     ['quality', 'Качество', 0, seesDrivers && can('orders')],
-    ['bonus', 'Бонусы', 0, seesDrivers && can('orders') && role !== 'dispatcher'],
+    ['bonus', 'Бонусы', 0, seesDrivers && can('bonus') && can('orders') && role !== 'dispatcher'],
     ['chat', asOwner ? 'Сообщения' : 'Связь', 0, !!park],
-    ['team', 'Сотрудники', 0, !!park && (role === 'director' || !!asOwner)],
+    ['team', 'Сотрудники', 0, !!park && can('staff') && (role === 'director' || !!asOwner)],
     ['sos', 'SOS', waitingSos, seesDrivers && can('sos')]
   ] as [ParkTab, string, number, boolean][]).filter((x) => x[3]);
   const current: ParkTab | undefined = tabs.some((x) => x[0] === tab) ? tab : tabs[0]?.[0];
@@ -527,7 +527,7 @@ export const ParkPanel: React.FC<{ parkId: string; onExit: () => void; asOwner?:
 
       {current === 'reports' && <ParkReports parkId={parkId} drivers={drivers} rides={rides} rates={rates} money={can('earnings')} />}
       {current === 'verify' && <ParkVerify parkId={parkId} demo={demo} />}
-      {current === 'cars' && <ParkCars parkId={parkId} drivers={drivers} online={online} docs={can('docsView') || can('docsEdit')} canEdit={role !== 'accountant'} demo={demo} />}
+      {current === 'cars' && <ParkCars parkId={parkId} drivers={drivers} online={online} docs={can('docsView') || can('docsEdit')} canEdit={can('cars') && role !== 'accountant'} registry={can('cars')} demo={demo} />}
       {current === 'team' && <ParkStaff parkId={parkId} demo={demo} />}
       {current === 'quality' && <ParkQuality drivers={drivers} rides={rides} />}
       {current === 'bonus' && <ParkBonusTab parkId={parkId} drivers={drivers} rides={rides} demo={demo} onAnnounce={can('news') && !demo ? (text) => sendParkNews(parkId, text) : undefined} />}

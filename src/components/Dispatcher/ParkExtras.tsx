@@ -84,13 +84,13 @@ const dateLine = (label: string, until: string) => {
 };
 const NO_CAR: Omit<ParkCar, 'id'> = { name: '', plate: '', year: 0, driverUid: '', rentPerDay: 0, rentFrom: 0, rentPaidSom: 0, insuranceUntil: '', inspectionUntil: '' };
 
-export const ParkCars: React.FC<{ parkId: string; drivers: DriverRow[]; online: DriverLocation[]; docs: boolean; canEdit: boolean; demo: boolean }> = ({ parkId, drivers, online, docs, canEdit, demo }) => {
+export const ParkCars: React.FC<{ parkId: string; drivers: DriverRow[]; online: DriverLocation[]; docs: boolean; canEdit: boolean; registry: boolean; demo: boolean }> = ({ parkId, drivers, online, docs, canEdit, registry, demo }) => {
   const [cars, setCars] = useState<ParkCar[]>([]);
   const [edit, setEdit] = useState<{ id: string | null; car: Omit<ParkCar, 'id'> } | null>(null);
   const [msg, setMsg] = useState('');
   useEffect(() => {
-    if (!demo) return watchParkCars(parkId, setCars, () => setMsg('Не удалось загрузить машины.'));
-  }, [parkId, demo]);
+    if (!demo && registry) return watchParkCars(parkId, setCars, () => setMsg('Не удалось загрузить машины.'));
+  }, [parkId, demo, registry]);
   const nameOf = (uid: string) => drivers.find((d) => d.uid === uid)?.name || 'водитель не найден';
   const set = (part: Partial<Omit<ParkCar, 'id'>>) => setEdit(edit && { ...edit, car: { ...edit.car, ...part } });
   const save = () => {

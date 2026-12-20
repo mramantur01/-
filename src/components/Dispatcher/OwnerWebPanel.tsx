@@ -71,7 +71,7 @@ import { ParkPanel, ParksTab, TariffsDialog } from './ParksView';
 import { CompanyAccounts } from './CompanyAccounts';
 import { BusinessCompanies } from './BusinessCompanies';
 import { ShopApprovals } from './ShopApprovals';
-import { fetchAllCandidates, fetchMyPark, lastDigits, setDriverPark, watchParks, type Park } from '../../services/parkService';
+import { fetchAllCandidates, fetchMyPark, lastDigits, parkCan, setDriverPark, watchParks, type Park } from '../../services/parkService';
 
 type Tab = 'live' | 'apps' | 'drivers' | 'prices' | 'support' | 'stats' | 'sos' | 'money' | 'news' | 'parks';
 
@@ -1066,7 +1066,9 @@ const ApplicationView: React.FC<{ app: DriverApplication; parks: Park[]; onDone:
         setInvitedBy(found);
         setParkId(found);
         // The park looks first: its answer waits next to the approve button.
-        if (app.status === 'pending' && app.checkParkId !== found) handApplicationToPark(app.uid, found).catch(() => {});
+        // Only to a park the owner has trusted with this.
+        const park = parks.find((p) => p.id === found);
+        if (app.status === 'pending' && app.checkParkId !== found && park && parkCan(park, 'verify')) handApplicationToPark(app.uid, found).catch(() => {});
       }
     });
   }, [app.uid]);
