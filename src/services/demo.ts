@@ -148,7 +148,7 @@ export const demoApplications = () => [
   {
     uid: 'demo-a1', fullName: 'Эрмек (пример)', phone: '', city: 'Бишкек', car: 'Toyota Prius 2016', plate: '01KG555EEE',
     licenseNumber: '—', passportNumber: '—', experienceYears: 6, payPhone: '', tariffs: ['econom'], status: 'pending',
-    rejectReason: '', birthDate: '', workType: '', insuranceUntil: '', taxiLicenseUntil: '', createdAt: Date.now() - 2 * HOUR, reviewedAt: 0
+    rejectReason: '', birthDate: '', workType: '', insuranceUntil: '', taxiLicenseUntil: '', createdAt: Date.now() - 2 * HOUR, reviewedAt: 0, checkParkId: '', parkCheck: null
   }
 ];
 

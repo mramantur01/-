@@ -26,8 +26,10 @@ import {
   watchTax
 } from '../../services/ownerService';
 import { ParkBankSection } from './ParkBankSection';
+import { ParkBonusTab, ParkCars, ParkChat, ParkQuality, ParkReports, ParkRequisites, ParkUnanswered, ParkVerify } from './ParkExtras';
 import {
   PARK_LIMIT,
+  Candidate,
   PARK_PERMS,
   Park,
   ParkBalance,
@@ -140,6 +142,8 @@ const ParkRow: React.FC<{
       <div className="flex flex-wrap justify-between gap-2">
         <div>
           <div className="font-black">{park.name} {!park.active && <span className="text-xs text-red-700">отключён</span>}</div>
+          {!isDemoId(park.id) && <ParkUnanswered parkId={park.id} />}
+          {!isDemoId(park.id) && <ParkRequisites parkId={park.id} />}
           <div className="text-xs text-neutral-500">{park.email || 'адрес директора не задан'} • водителей: {count}</div>
         </div>
         <div className="text-sm text-right">Берёт <b>{currentPercent(rates)}%</b> из разрешённых {park.maxPercent}%</div>
@@ -279,7 +283,7 @@ const ParkForm: React.FC<{ park: Park | null; onClose: () => void; onDone: (m: s
 };
 
 // ------------------------------------------------------------------ the park's own page
-type ParkTab = 'live' | 'drivers' | 'new' | 'news' | 'money' | 'sos';
+type ParkTab = 'live' | 'drivers' | 'new' | 'news' | 'money' | 'sos' | 'reports' | 'cars' | 'quality' | 'chat' | 'bonus' | 'verify';
 
 export const ParkPanel: React.FC<{ parkId: string; onExit: () => void; asOwner?: boolean }> = ({ parkId, onExit, asOwner }) => {
   const demo = isDemoId(parkId);
@@ -377,9 +381,15 @@ export const ParkPanel: React.FC<{ parkId: string; onExit: () => void; asOwner?:
   const tabs = ([
     ['live', 'Карта и заказы', 0, seesDrivers && (can('map') || can('orders'))],
     ['drivers', 'Мои водители', 0, seesDrivers],
-    ['new', 'Новые водители', 0, can('candidates')],
+    ['new', 'Регистрация водителя', 0, can('candidates')],
     ['news', 'Объявления', 0, can('news')],
     ['money', 'Деньги', 0, can('earnings') || can('percent')],
+    ['reports', 'Отчёты', 0, seesDrivers && (can('orders') || can('earnings'))],
+    ['verify', 'Проверка', 0, can('verify')],
+    ['cars', 'Машины', 0, seesDrivers],
+    ['quality', 'Качество', 0, seesDrivers && can('orders')],
+    ['bonus', 'Бонусы', 0, seesDrivers && can('orders')],
+    ['chat', asOwner ? 'Сообщения' : 'Связь', 0, !!park],
     ['sos', 'SOS', waitingSos, seesDrivers && can('sos')]
   ] as [ParkTab, string, number, boolean][]).filter((x) => x[3]);
   const current: ParkTab | undefined = tabs.some((x) => x[0] === tab) ? tab : tabs[0]?.[0];
@@ -461,7 +471,7 @@ export const ParkPanel: React.FC<{ parkId: string; onExit: () => void; asOwner?:
       {current === 'drivers' && (
         <div className="grid md:grid-cols-2 gap-3">
           {can('report') && drivers.length > 0 && <button className={`${btn} md:col-span-2 justify-self-start`} onClick={downloadReport}>Скачать отчёт (Excel)</button>}
-          {drivers.length === 0 && <div className={`${card} text-sm text-neutral-500`}>Водителей пока нет. Добавьте их во вкладке «Новые водители».</div>}
+          {drivers.length === 0 && <div className={`${card} text-sm text-neutral-500`}>Водителей пока нет. Зарегистрируйте их во вкладке «Регистрация водителя».</div>}
           {drivers.map((d) => {
             const b = bal[d.uid];
             const car = online.find((c) => c.id === d.uid);
@@ -505,7 +515,13 @@ export const ParkPanel: React.FC<{ parkId: string; onExit: () => void; asOwner?:
         </div>
       )}
 
-      {current === 'new' && <Candidates parkId={parkId} />}
+      {current === 'reports' && <ParkReports parkId={parkId} drivers={drivers} rides={rides} rates={rates} money={can('earnings')} />}
+      {current === 'verify' && <ParkVerify parkId={parkId} demo={demo} />}
+      {current === 'cars' && <ParkCars drivers={drivers} online={online} docs={can('docsView') || can('docsEdit')} />}
+      {current === 'quality' && <ParkQuality drivers={drivers} rides={rides} />}
+      {current === 'bonus' && <ParkBonusTab parkId={parkId} drivers={drivers} rides={rides} demo={demo} onAnnounce={can('news') && !demo ? (text) => sendParkNews(parkId, text) : undefined} />}
+      {current === 'chat' && <ParkChat parkId={parkId} asOwner={asOwner} demo={demo} />}
+      {current === 'new' && <Candidates parkId={parkId} drivers={drivers} />}
       {current === 'news' && <NewsForm parkId={parkId} />}
       {tariffsFor && <TariffsDialog driver={tariffsFor} onClose={() => setTariffsFor(null)} onDone={(t) => { setTariffsFor(null); setMsg(t); }} />}
 
@@ -631,29 +647,50 @@ const NewsForm: React.FC<{ parkId: string }> = ({ parkId }) => {
   );
 };
 
-const Candidates: React.FC<{ parkId: string }> = ({ parkId }) => {
-  const [phones, setPhones] = useState<string[]>([]);
-  const [phone, setPhone] = useState('');
+const Candidates: React.FC<{ parkId: string; drivers: DriverRow[] }> = ({ parkId, drivers }) => {
+  const [list, setList] = useState<Candidate[]>([]);
+  const [form, setForm] = useState<Candidate>({ phone: '', name: '', car: '', plate: '' });
   const [err, setErr] = useState<string | null>(null);
-  useEffect(() => watchCandidates(parkId, setPhones), [parkId]);
-  const save = (next: string[]) => saveCandidates(parkId, next).then(() => { setPhone(''); setErr(null); }).catch((e) => setErr(e.message));
+  useEffect(() => watchCandidates(parkId, setList), [parkId]);
+  const last9 = (p: string) => p.replace(/\D/g, '').slice(-9);
+  const save = (next: Candidate[]) => saveCandidates(parkId, next).then(() => { setForm({ phone: '', name: '', car: '', plate: '' }); setErr(null); }).catch((e) => setErr(e.message));
+  const add = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (form.name.trim().length < 3) return setErr('Напишите ФИО водителя.');
+    if (last9(form.phone).length < 9) return setErr('Напишите номер телефона полностью.');
+    if (list.some((x) => last9(x.phone) === last9(form.phone))) return setErr('Этот водитель уже добавлен.');
+    save([...list, { phone: form.phone.trim().slice(0, 20), name: form.name.trim().slice(0, 100), car: form.car.trim().slice(0, 40), plate: form.plate.trim().slice(0, 15) }]);
+  };
+  const field = (key: keyof Candidate, label: string, type = 'text') => (
+    <input className={input} type={type} placeholder={label} aria-label={label} value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value })} />
+  );
   return (
     <div className={`${card} space-y-3`}>
+      <div className="font-bold">Зарегистрировать водителя</div>
       <div className="text-sm text-neutral-600">
-        1. Добавьте номер водителя. 2. Водитель ставит приложение «KG Водитель» и регистрируется с этим номером.
-        3. Владелец проверяет документы и одобряет — водитель появится у вас.
+        1. Заполните данные. 2. Водитель ставит приложение «KG Водитель», указывает этот номер и проходит фотоконтроль.
+        3. Владелец проверяет документы и одобряет, и водитель появится у вас.
       </div>
-      <div className="flex gap-2">
-        <input className={input} type="tel" placeholder="+996 700 123 456" value={phone} onChange={(e) => setPhone(e.target.value)} />
-        <button className={btnDark} onClick={() => (phone.replace(/\D/g, '').length < 9 ? setErr('Напишите номер полностью.') : phones.some((x) => x.replace(/\D/g, '') === phone.replace(/\D/g, '')) ? setErr('Этот номер уже добавлен.') : save([...phones, phone.trim().slice(0, 20)]))}>Добавить</button>
-      </div>
+      <form className="space-y-2" onSubmit={add}>
+        {field('name', 'ФИО водителя')}
+        {field('phone', 'Телефон: +996 700 123 456', 'tel')}
+        <div className="grid grid-cols-2 gap-2">{field('car', 'Машина')}{field('plate', 'Госномер')}</div>
+        <button className={`${btnDark} w-full`}>Зарегистрировать</button>
+      </form>
       {err && <div className="text-sm text-red-700">{err}</div>}
-      {phones.map((p, i) => (
-        <div key={`${p}${i}`} className="flex justify-between items-center border-t border-neutral-100 pt-2 text-sm">
-          <span>{p}</span>
-          <button className={`${btn} !py-1`} onClick={() => save(phones.filter((_, k) => k !== i))}>Убрать</button>
-        </div>
-      ))}
+      {list.map((c) => {
+        const works = drivers.some((d) => d.payPhone && last9(d.payPhone) === last9(c.phone));
+        return (
+          <div key={c.phone} className="flex justify-between items-center gap-2 border-t border-neutral-100 pt-2 text-sm">
+            <div>
+              <div className="font-semibold">{c.name || c.phone}</div>
+              <div className="text-xs text-neutral-500">{[c.name ? c.phone : '', c.car, c.plate].filter(Boolean).join(' • ')}</div>
+              <div className={`text-xs ${works ? 'text-emerald-700' : 'text-amber-700'}`}>{works ? 'Одобрен, работает у вас' : 'Ждём регистрацию в приложении и одобрение'}</div>
+            </div>
+            <button className={`${btn} !py-1`} onClick={() => save(list.filter((x) => x !== c))}>Убрать</button>
+          </div>
+        );
+      })}
     </div>
   );
 };

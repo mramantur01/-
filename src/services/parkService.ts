@@ -47,8 +47,9 @@ export const PARK_PERMS = [
   { key: 'sos', label: 'Видеть сигналы SOS своих водителей', on: true },
   { key: 'percent', label: 'Менять свой процент', note: 'не выше вашего предела', on: true },
   { key: 'withdraw', label: 'Самому выводить свою долю', note: 'заработает после подключения банка', on: true },
-  { key: 'candidates', label: 'Записывать телефоны новых водителей', on: true },
-  { key: 'block', label: 'Блокировать и разблокировать своего водителя', note: 'вашу блокировку парк снять не может', on: false },
+  { key: 'candidates', label: 'Регистрировать новых водителей', note: 'одобряете всё равно вы', on: true },
+  { key: 'verify', label: 'Проверять документы своих новых водителей', note: 'одобряете всё равно вы', on: true },
+  { key: 'block', label: 'Блокировать и разблокировать своего водителя', note: 'вашу блокировку парк снять не может', on: true },
   { key: 'news', label: 'Писать объявления своим водителям', note: 'водители увидят после обновления приложения', on: false },
   { key: 'docsView', label: 'Следить за сроками страховки, техосмотра и лицензии', on: false },
   { key: 'docsEdit', label: 'Менять эти сроки у своего водителя', on: false },
@@ -274,18 +275,34 @@ export async function setDriverPark(uid: string, parkId: string, earnedSom: numb
 // ---------- drivers a park is bringing in ----------
 export const lastDigits = (phone: string) => phone.replace(/\D/g, '').slice(-9);
 
-export function watchCandidates(parkId: string, onData: (phones: string[]) => void) {
-  if (isDemoId(parkId)) { onData(demoCandidates()); return () => {}; }
+/** A driver the park registered; works once they sign up in the app with this phone and the owner approves. */
+export interface Candidate {
+  phone: string;
+  name: string;
+  car: string;
+  plate: string;
+}
+
+export function watchCandidates(parkId: string, onData: (list: Candidate[]) => void) {
+  if (isDemoId(parkId)) { onData(demoCandidates().map((phone) => ({ phone, name: '', car: '', plate: '' }))); return () => {}; }
   return onSnapshot(
     doc(db, 'park_candidates', parkId),
-    (s) => onData(Array.isArray(s.data()?.phones) ? s.data()!.phones : []),
+    (s) => {
+      const phones: string[] = Array.isArray(s.data()?.phones) ? s.data()!.phones : [];
+      const cards: any[] = Array.isArray(s.data()?.cards) ? s.data()!.cards : [];
+      onData(phones.map((phone) => {
+        const c = cards.find((x) => x?.phone === phone);
+        return { phone, name: c?.name || '', car: c?.car || '', plate: c?.plate || '' };
+      }));
+    },
     () => onData([])
   );
 }
 
-export async function saveCandidates(parkId: string, phones: string[]): Promise<void> {
+export async function saveCandidates(parkId: string, list: Candidate[]): Promise<void> {
   refuseDemo(parkId);
-  await setDoc(doc(db, 'park_candidates', parkId), { phones: phones.slice(-200), updatedAt: serverTimestamp() });
+  const cards = list.slice(-200);
+  await setDoc(doc(db, 'park_candidates', parkId), { phones: cards.map((c) => c.phone), cards, updatedAt: serverTimestamp() });
 }
 
 /** Phone (last 9 digits) -> the park that invited it. */

@@ -179,7 +179,49 @@ export interface DriverApplication {
   taxiLicenseUntil: string;
   createdAt: number;
   reviewedAt: number;
+  /** The park that is asked to look at this application first. */
+  checkParkId: string;
+  parkCheck: { ok: boolean; note: string; at: number } | null;
 }
+
+const applicationFrom = (uid: string, x: any): DriverApplication => ({
+  uid,
+  fullName: x.fullName || '',
+  phone: x.phone || '',
+  city: x.city || '',
+  car: x.car || '',
+  plate: x.plate || '',
+  licenseNumber: x.licenseNumber || '',
+  passportNumber: x.passportNumber || '',
+  experienceYears: Number(x.experienceYears) || 0,
+  payPhone: x.payPhone || '',
+  tariffs: Array.isArray(x.tariffs) ? x.tariffs : [],
+  status: x.status || 'pending',
+  rejectReason: x.rejectReason || '',
+  birthDate: x.birthDate || '',
+  workType: x.workType || '',
+  insuranceUntil: x.insuranceUntil || '',
+  taxiLicenseUntil: x.taxiLicenseUntil || '',
+  createdAt: ms(x.createdAt),
+  reviewedAt: ms(x.reviewedAt),
+  checkParkId: x.checkParkId || '',
+  parkCheck: x.parkCheck ? { ok: x.parkCheck.ok === true, note: x.parkCheck.note || '', at: ms(x.parkCheck.at) } : null
+});
+
+/** The park looks at its own drivers' applications first; the owner still decides. */
+export function watchParkApplications(parkId: string, onData: (a: DriverApplication[]) => void, onError: (e: Error) => void) {
+  return onSnapshot(
+    query(collection(db, 'driver_applications'), where('checkParkId', '==', parkId)),
+    (s) => onData(s.docs.map((d) => applicationFrom(d.id, d.data())).sort((a, b) => a.createdAt - b.createdAt)),
+    onError
+  );
+}
+
+export const handApplicationToPark = (uid: string, parkId: string) =>
+  updateDoc(doc(db, 'driver_applications', uid), { checkParkId: parkId });
+
+export const parkChecksApplication = (uid: string, ok: boolean, note: string) =>
+  updateDoc(doc(db, 'driver_applications', uid), { parkCheck: { ok, note: note.trim().slice(0, 200), at: serverTimestamp() } });
 
 export function watchApplications(onData: (a: DriverApplication[]) => void, onError: (e: Error) => void) {
   const q = query(collection(db, 'driver_applications'), orderBy('createdAt', 'desc'), limit(100));
@@ -188,30 +230,7 @@ export function watchApplications(onData: (a: DriverApplication[]) => void, onEr
     (s) =>
       onData(
         withDemo(
-        s.docs.map((d) => {
-          const x = d.data();
-          return {
-            uid: d.id,
-            fullName: x.fullName || '',
-            phone: x.phone || '',
-            city: x.city || '',
-            car: x.car || '',
-            plate: x.plate || '',
-            licenseNumber: x.licenseNumber || '',
-            passportNumber: x.passportNumber || '',
-            experienceYears: Number(x.experienceYears) || 0,
-            payPhone: x.payPhone || '',
-            tariffs: Array.isArray(x.tariffs) ? x.tariffs : [],
-            status: x.status || 'pending',
-            rejectReason: x.rejectReason || '',
-            birthDate: x.birthDate || '',
-            workType: x.workType || '',
-            insuranceUntil: x.insuranceUntil || '',
-            taxiLicenseUntil: x.taxiLicenseUntil || '',
-            createdAt: ms(x.createdAt),
-            reviewedAt: ms(x.reviewedAt)
-          };
-        }),
+        s.docs.map((d) => applicationFrom(d.id, d.data())),
         demoApplications)
       ),
     onError

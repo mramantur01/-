@@ -41,6 +41,7 @@ import {
   driverNet,
   fetchMyRole,
   fetchPhotos,
+  handApplicationToPark,
   fetchTaxReport,
   fetchTicketRide,
   setDriverTariffs,
@@ -1061,7 +1062,12 @@ const ApplicationView: React.FC<{ app: DriverApplication; parks: Park[]; onDone:
   useEffect(() => {
     fetchAllCandidates().then((all) => {
       const found = all[lastDigits(app.phone)] || '';
-      if (found && app.phone) { setInvitedBy(found); setParkId(found); }
+      if (found && app.phone) {
+        setInvitedBy(found);
+        setParkId(found);
+        // The park looks first: its answer waits next to the approve button.
+        if (app.status === 'pending' && app.checkParkId !== found) handApplicationToPark(app.uid, found).catch(() => {});
+      }
     });
   }, [app.uid]);
   const [photos, setPhotos] = useState<Record<string, string> | null>(null);
@@ -1183,6 +1189,12 @@ const ApplicationView: React.FC<{ app: DriverApplication; parks: Park[]; onDone:
             {parks.filter((p) => p.active).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
           {invitedBy && <div className="text-xs text-emerald-700 mt-1">Этот номер добавил таксопарк «{parks.find((p) => p.id === invitedBy)?.name}».</div>}
+          {app.checkParkId && (
+            <div className={`text-sm mt-1 font-semibold ${app.parkCheck ? (app.parkCheck.ok ? 'text-emerald-700' : 'text-red-700') : 'text-neutral-500'}`}>
+              {app.parkCheck ? (app.parkCheck.ok ? 'Таксопарк проверил: всё в порядке' : `Таксопарк против: ${app.parkCheck.note || 'без причины'}`) : 'Таксопарк ещё проверяет'}
+              {app.parkCheck?.ok && app.parkCheck.note ? ` (${app.parkCheck.note})` : ''}
+            </div>
+          )}
         </div>
       )}
 
