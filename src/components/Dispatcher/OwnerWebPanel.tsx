@@ -1,3 +1,5 @@
+import { ParkApplication, watchParkApplications } from '../../services/parkJoinService';
+import { ParkApplications } from './ParkApplications';
 import { tooltipText } from '../../utils/tooltipText';
 import { watchDriverLocations, STALE_AFTER_MS, type DriverLocation } from '../../services/ownerService';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -119,6 +121,7 @@ interface Props {
 export const OwnerWebPanel: React.FC<Props> = ({ authUser, onGoogleLogin, onExit }) => {
   const [role, setRole] = useState<string | null | undefined>(undefined);
   const [tab, setTab] = useState<Tab>('live');
+  const [parkApps, setParkApps] = useState<ParkApplication[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [active, setActive] = useState<AppRide[]>([]);
   const [apps, setApps] = useState<DriverApplication[]>([]);
@@ -168,7 +171,7 @@ export const OwnerWebPanel: React.FC<Props> = ({ authUser, onGoogleLogin, onExit
 
   useEffect(() => {
     if (!isAdmin) return;
-    const us = [watchApplications(setApps, onErr), watchDrivers(setDrivers, onErr), watchTickets(setTickets, onErr), watchConfig(setCfg), watchTax(setTaxPeriods), watchParks(setParks, onErr)];
+    const us = [watchApplications(setApps, onErr), watchDrivers(setDrivers, onErr), watchTickets(setTickets, onErr), watchConfig(setCfg), watchTax(setTaxPeriods), watchParks(setParks, onErr), watchParkApplications(setParkApps, onErr)];
     return () => us.forEach((u) => u());
   }, [isAdmin]);
 
@@ -188,7 +191,7 @@ export const OwnerWebPanel: React.FC<Props> = ({ authUser, onGoogleLogin, onExit
     return (
       <Gate title="Нет доступа" onExit={onExit}>
         <p className="text-sm text-neutral-600">
-          Таксопарку: попросите владельца KG Taxi добавить ваш Google-адрес <b>{authUser.email}</b> и войдите снова.
+          Таксопарку: <a className="text-teal-700 underline" href="?panel=park-join">подайте заявку на подключение</a> или попросите владельца KG Taxi добавить ваш Google-адрес <b>{authUser.email}</b>.
           Панель диспетчеров открыта только владельцу и диспетчерам. Владелец выдаёт доступ в базе Firebase: коллекция <code>roles</code>,
           документ с вашим uid, поле <code>role</code> = <code>admin</code> или <code>dispatcher</code>.
         </p>
@@ -208,7 +211,7 @@ export const OwnerWebPanel: React.FC<Props> = ({ authUser, onGoogleLogin, onExit
       ? ([
           ['apps', 'Заявки', pendingApps],
           ['drivers', 'Водители', 0],
-          ['parks', 'Таксопарки', 0],
+          ['parks', 'Таксопарки', parkApps.filter((a) => a.status === 'pending').length],
           ['prices', 'Цены и правила', 0],
           ['support', 'Поддержка', openTickets]
         ] as [Tab, string, number][])
@@ -267,7 +270,7 @@ export const OwnerWebPanel: React.FC<Props> = ({ authUser, onGoogleLogin, onExit
       {tab === 'stats' && <StatsTab cfg={cfg} taxPeriods={taxPeriods} />}
       {tab === 'apps' && isAdmin && <div className="space-y-3"><ShopApprovals /><AppsTab apps={apps} parks={parks} /></div>}
       {tab === 'drivers' && isAdmin && <DriversTab drivers={drivers} cfg={cfg} taxPeriods={taxPeriods} parks={parks} />}
-      {tab === 'parks' && isAdmin && <ParksTab parks={parks} drivers={drivers} cfg={cfg} taxPeriods={taxPeriods} onView={setViewPark} />}
+      {tab === 'parks' && isAdmin && <div className="space-y-3"><ParkApplications items={parkApps} /><ParksTab parks={parks} drivers={drivers} cfg={cfg} taxPeriods={taxPeriods} onView={setViewPark} /></div>}
       {tab === 'prices' && isAdmin && <PricesTab cfg={cfg} drivers={drivers} taxPeriods={taxPeriods} />}
       {tab === 'support' && isAdmin && <SupportTab tickets={tickets} drivers={drivers} cfg={cfg} taxPeriods={taxPeriods} />}
     </div>

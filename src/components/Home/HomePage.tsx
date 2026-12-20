@@ -12,7 +12,7 @@ const TEXT = {
     soon: 'Телефон диспетчера скоро появится. Пока заказывайте в приложении.',
     passenger: 'Приложение пассажира', driver: 'Приложение водителя', download: 'Скачать',
     prices: 'Цены и тарифы', from: 'от 90 сом', join: 'Водителям: как подключиться',
-    partner: 'Кафе и магазинам: подключиться', staff: 'Вход для владельца и диспетчера', privacy: 'Конфиденциальность', offer: 'Оферта', rules: 'Правила'
+    partner: 'Кафе и магазинам: подключиться', staff: 'Вход для диспетчера и владельца', who: 'Кто вы?', pas: 'Пассажир', pasSub: 'Скачать приложение', drv: 'Водитель', drvSub: 'Зарабатывать на своей машине', park: 'Таксопарк', parkSub: 'Регистрация и вход', shop: 'Кафе и магазин', shopSub: 'Принимать заказы', privacy: 'Конфиденциальность', offer: 'Оферта', rules: 'Правила'
   },
   KG: {
     title: 'Кыргызстан боюнча такси', cities: 'Бишкек, Ош, Кант жана башка шаарлар',
@@ -20,7 +20,7 @@ const TEXT = {
     soon: 'Диспетчердин телефону жакында чыгат. Азырынча тиркемеден буйрутма бериңиз.',
     passenger: 'Жүргүнчүнүн тиркемеси', driver: 'Айдоочунун тиркемеси', download: 'Жүктөө',
     prices: 'Баалар жана тарифтер', from: '90 сомдон', join: 'Айдоочуларга: кантип кошулуу керек',
-    partner: 'Кафе жана дүкөндөргө: кошулуу', staff: 'Ээси жана диспетчер үчүн кирүү', privacy: 'Купуялуулук', offer: 'Оферта', rules: 'Эрежелер'
+    partner: 'Кафе жана дүкөндөргө: кошулуу', staff: 'Диспетчер жана ээси үчүн кирүү', who: 'Сиз кимсиз?', pas: 'Жүргүнчү', pasSub: 'Тиркемени жүктөө', drv: 'Айдоочу', drvSub: 'Өз унааңыз менен акча табуу', park: 'Таксопарк', parkSub: 'Катталуу жана кирүү', shop: 'Кафе жана дүкөн', shopSub: 'Буйрутма кабыл алуу', privacy: 'Купуялуулук', offer: 'Оферта', rules: 'Эрежелер'
   },
   EN: {
     title: 'Taxi across Kyrgyzstan', cities: 'Bishkek, Osh, Kant and other cities',
@@ -28,7 +28,7 @@ const TEXT = {
     soon: 'The dispatcher phone number is coming soon. For now, order in the app.',
     passenger: 'Passenger app', driver: 'Driver app', download: 'Download',
     prices: 'Prices and tariffs', from: 'from 90 som', join: 'Drivers: how to join',
-    partner: 'For cafes and shops: join', staff: 'Owner and dispatcher sign-in', privacy: 'Privacy', offer: 'Offer', rules: 'Rules'
+    partner: 'For cafes and shops: join', staff: 'Dispatcher and owner sign-in', who: 'Who are you?', pas: 'Passenger', pasSub: 'Download the app', drv: 'Driver', drvSub: 'Earn with your own car', park: 'Taxi park', parkSub: 'Register or sign in', shop: 'Cafe or shop', shopSub: 'Take orders', privacy: 'Privacy', offer: 'Offer', rules: 'Rules'
   }
 };
 
@@ -41,9 +41,22 @@ const storedLang = (): Lang => {
   }
 };
 
+const who = 'flex items-center gap-3 w-full text-left rounded-2xl bg-teal-50 border border-teal-100 px-4 py-3';
+
+const Who: React.FC<{ icon: string; title: string; sub: string }> = ({ icon, title, sub }) => (
+  <>
+    <span className="text-2xl" aria-hidden="true">{icon}</span>
+    <span className="flex-1">
+      <span className="block font-semibold">{title}</span>
+      <span className="block text-sm text-neutral-500">{sub}</span>
+    </span>
+    <span aria-hidden="true">→</span>
+  </>
+);
+
 const row = 'flex items-center justify-between gap-3 py-4 border-t border-neutral-200 text-left w-full';
 
-export const HomePage: React.FC<{ onDrivers: () => void; onOwner: () => void; onPartner: () => void }> = ({ onDrivers, onOwner, onPartner }) => {
+export const HomePage: React.FC<{ onDrivers: () => void; onOwner: () => void; onPartner: () => void; onPark: () => void }> = ({ onDrivers, onOwner, onPartner, onPark }) => {
   const [lang, setLang] = useState<Lang>(storedLang);
   const t = TEXT[lang];
   const pick = (l: Lang) => {
@@ -84,13 +97,14 @@ export const HomePage: React.FC<{ onDrivers: () => void; onOwner: () => void; on
         )}
       </div>
 
-      <nav className="mt-6">
-        <a href="/download.html" className={row}><span className="font-semibold">{t.passenger}</span><span className="font-bold text-[#00838f]">{t.download}</span></a>
-        <a href="/download.html?app=driver" className={row}><span className="font-semibold">{t.driver}</span><span className="font-bold text-[#00838f]">{t.download}</span></a>
-        <a href="/download.html#prices" className={row}><span className="font-semibold">{t.prices}</span><span className="text-neutral-500">{t.from}</span></a>
-        <button onClick={onDrivers} className={row}><span className="font-semibold">{t.join}</span><span aria-hidden="true">→</span></button>
-        <button onClick={onPartner} className={row}><span className="font-semibold">{t.partner}</span><span aria-hidden="true">→</span></button>
+      <h2 className="text-lg font-black mt-6">{t.who}</h2>
+      <nav className="mt-2 space-y-2">
+        <a href="/download.html" className={who}><Who icon="🙋" title={t.pas} sub={t.pasSub} /></a>
+        <button onClick={onDrivers} className={who}><Who icon="🚕" title={t.drv} sub={t.drvSub} /></button>
+        <button onClick={onPark} className={who}><Who icon="🏢" title={t.park} sub={t.parkSub} /></button>
+        <button onClick={onPartner} className={who}><Who icon="🍽️" title={t.shop} sub={t.shopSub} /></button>
       </nav>
+      <a href="/download.html#prices" className={`${row} mt-4`}><span className="font-semibold">{t.prices}</span><span className="text-neutral-500">{t.from}</span></a>
 
       <footer className="border-t border-neutral-200 pt-4 text-center space-y-3">
         <button onClick={onOwner} className="text-sm text-neutral-500 underline">{t.staff}</button>

@@ -25,6 +25,7 @@ import {
   watchConfig,
   watchTax
 } from '../../services/ownerService';
+import { ParkBankSection } from './ParkBankSection';
 import {
   PARK_LIMIT,
   PARK_PERMS,
@@ -516,6 +517,7 @@ export const ParkPanel: React.FC<{ parkId: string; onExit: () => void; asOwner?:
             <Kpi label="Выплачено вам" value={som(money.paidSom)} note="" />
             <Kpi label="Ещё должны вам" value={som(earned - money.paidSom)} note="" />
           </div>}
+          {can('earnings') && <ParkBankSection parkId={parkId} asOwner={asOwner} />}
           {can('earnings') && can('withdraw') && <ParkPayoutForm max={earned - money.paidSom} onMessage={setMsg} />}
           <p className="text-xs text-neutral-500">Водители платят всё владельцу KG Taxi, а он отдаёт вам вашу долю. Доля считается с каждой выполненной поездки.</p>
         </div>
