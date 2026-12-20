@@ -99,3 +99,14 @@ export const addRentPayment = (id: string, newTotal: number) => updateDoc(doc(db
 const DAY = 86_400_000;
 /** Rent still to be paid: full days since the rent began times the daily rate, minus what was paid. */
 export const rentOwed = (c: ParkCar) => (c.driverUid && c.rentPerDay && c.rentFrom ? Math.max(0, Math.floor((Date.now() - c.rentFrom) / DAY)) * c.rentPerDay - c.rentPaidSom : 0);
+
+/** Every park's cars (owner only), to warn about papers that run out. */
+export const watchAllParkCars = (onData: (c: (ParkCar & { parkId: string })[]) => void) =>
+  onSnapshot(collection(db, 'park_cars'), (s) =>
+    onData(s.docs.map((d) => ({ id: d.id, parkId: d.data().parkId as string, name: d.data().name || '', plate: d.data().plate || '', year: 0, driverUid: d.data().driverUid || '', rentPerDay: 0, rentFrom: 0, rentPaidSom: 0, insuranceUntil: d.data().insuranceUntil || '', inspectionUntil: d.data().inspectionUntil || '' }))),
+    () => {}
+  );
+
+/** Withdrawal requests from parks that still wait for the owner. */
+export const watchPendingParkPayouts = (onData: (n: number) => void) =>
+  onSnapshot(query(collection(db, 'park_payouts'), where('status', '==', 'pending')), (s) => onData(s.size), () => {});

@@ -1,3 +1,4 @@
+import { watchAllParkCars, watchPendingParkPayouts } from '../../services/parkTeamService';
 import { ParkApplication, watchParkApplications } from '../../services/parkJoinService';
 import { ParkApplications } from './ParkApplications';
 import { tooltipText } from '../../utils/tooltipText';
@@ -184,6 +185,18 @@ export const OwnerWebPanel: React.FC<Props> = ({ authUser, onGoogleLogin, onExit
       </Gate>
     );
   }
+  const [payoutWait, setPayoutWait] = useState(0);
+  const [parkCars, setParkCars] = useState<{ parkId: string; name: string; plate: string; insuranceUntil: string; inspectionUntil: string }[]>([]);
+  useEffect(() => {
+    if (!isAdmin) return;
+    const a = watchPendingParkPayouts(setPayoutWait);
+    const b = watchAllParkCars(setParkCars);
+    return () => { a(); b(); };
+  }, [isAdmin]);
+  const daysTo = (d: string) => {
+    const m = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(d.trim());
+    return m ? Math.ceil((new Date(+m[3], +m[2] - 1, +m[1]).getTime() - Date.now()) / 86_400_000) : null;
+  };
   if (role === undefined) return <Gate title="Проверяем доступ…" onExit={onExit} />;
   if (!isStaff && myPark === undefined) return <Gate title="Проверяем доступ…" onExit={onExit} />;
   if (!isStaff && myPark) return <ParkPanel parkId={myPark.parkId} role={myPark.role} onExit={onExit} />;
@@ -202,6 +215,7 @@ export const OwnerWebPanel: React.FC<Props> = ({ authUser, onGoogleLogin, onExit
   }
 
   const pendingApps = apps.filter((a) => a.status === 'pending').length;
+  const expiring = parkCars.filter((c) => [c.insuranceUntil, c.inspectionUntil].some((d) => { const n = daysTo(d); return n !== null && n <= 14; })).length;
   const openTickets = tickets.filter((t) => t.status === 'open').length;
   const waiting = active.filter((r) => r.status === 'SEARCHING' && !r.scheduledAt).length;
   // The number is shown only where something waits for the owner.
@@ -241,6 +255,14 @@ export const OwnerWebPanel: React.FC<Props> = ({ authUser, onGoogleLogin, onExit
         <div className="mb-3 p-3 rounded-xl bg-amber-50 text-amber-800 text-sm">
           Часть данных не загрузилась: {error}
           <button className="ml-2 underline" onClick={() => setError(null)}>Скрыть</button>
+        </div>
+      )}
+      {isAdmin && (payoutWait > 0 || expiring > 0 || parkApps.some((a) => a.status === 'pending')) && (
+        <div className="mb-3 p-3 rounded-2xl bg-amber-50 text-amber-900 text-sm space-y-1">
+          <div className="font-bold">Нужно внимание</div>
+          {parkApps.filter((a) => a.status === 'pending').length > 0 && <button className="block underline" onClick={() => setTab('parks')}>Новые заявки таксопарков: {parkApps.filter((a) => a.status === 'pending').length}</button>}
+          {payoutWait > 0 && <button className="block underline" onClick={() => setTab('parks')}>Парки просят вывести деньги: {payoutWait}</button>}
+          {expiring > 0 && <div>Машин парков со страховкой или техосмотром, что скоро кончится: {expiring}</div>}
         </div>
       )}
       {alarms > 0 && tab !== 'sos' && (
