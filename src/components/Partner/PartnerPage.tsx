@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { User, signOut } from 'firebase/auth';
 import { auth } from '../../firebase';
 import { ShopClients } from './ShopClients';
+import { ShopOffers, ShopReviews } from './ShopOffers';
 import { btn, btnDark, btnRed, card, fmt, input, som } from '../Dispatcher/panelUi';
 import { MenuItem, Shop, ShopForm, ShopKind, ShopOrder, saveShop, setOrderStatus, takeFromStock, watchMyRating, watchMyShop, watchShopOrders } from '../../services/shopService';
 
@@ -11,7 +12,11 @@ const EMPTY: ShopForm = { name: '', kind: 'Из кафе', city: 'Бишкек',
 const STATUS: Record<ShopOrder['status'], string> = {
   new: 'Новый', accepted: 'Принят', cooking: 'Готовится', ready: 'Готов, ждёт курьера', onway: 'В пути', delivered: 'Доставлен', rejected: 'Отклонён', cancelled: 'Отменён клиентом'
 };
-const MINUTES = [10, 20, 30, 45];
+const MINUTES = [10, 20, 30, 45, 60];
+const TILE: Record<string, string> = {
+  new: 'bg-amber-50 border-amber-400', accepted: 'bg-blue-50 border-blue-300', cooking: 'bg-blue-50 border-blue-300', ready: 'bg-emerald-50 border-emerald-400',
+  onway: 'bg-violet-50 border-violet-300', delivered: 'bg-white border-neutral-200 opacity-70', rejected: 'bg-white border-neutral-200 opacity-60', cancelled: 'bg-white border-neutral-200 opacity-60'
+};
 const REASONS = ['Нет блюда', 'Много заказов', 'Закрываемся'];
 const isToday = (t: number) => new Date(t).toDateString() === new Date().toDateString();
 
@@ -33,11 +38,13 @@ export const PartnerPage: React.FC<Props> = ({ authUser, onGoogleLogin, onExit }
   const [shop, setShop] = useState<Shop | null | undefined>(undefined);
   const [form, setForm] = useState<ShopForm>(EMPTY);
   const [orders, setOrders] = useState<ShopOrder[]>([]);
-  const [tab, setTab] = useState<'orders' | 'menu' | 'clients' | 'data'>('orders');
+  const [tab, setTab] = useState<'orders' | 'menu' | 'clients' | 'promos' | 'reviews' | 'data'>('orders');
   const [message, setMessage] = useState('');
   const [rating, setRating] = useState<[number, number]>([0, 0]);
   /** The order being rejected: its reason is chosen first. */
   const [rejecting, setRejecting] = useState<string | null>(null);
+  /** The cooking time chosen on each new order's tile; 20 minutes until the venue picks another. */
+  const [pickMin, setPickMin] = useState<Record<string, number>>({});
   /** Ticks so the waiting and cooking times stay current. */
   const [now, setNow] = useState(Date.now());
   const filled = useRef(false);
@@ -91,11 +98,11 @@ export const PartnerPage: React.FC<Props> = ({ authUser, onGoogleLogin, onExit }
     }
   };
 
-  const act = async (o: ShopOrder, status: ShopOrder['status'], extra: { readyMin?: number; reason?: string } = {}) => {
+  const act = async (o: ShopOrder, status: ShopOrder['status'], extra: { readyMin?: number; reason?: string; keepStart?: boolean } = {}) => {
     try {
       await setOrderStatus(o.id, status, extra);
       setRejecting(null);
-      if (status === 'accepted' && uid && shop) {
+      if ((status === 'accepted' || (status === 'cooking' && o.status === 'new')) && uid && shop) {
         filled.current = false; // the new stock is read back into the form
         await takeFromStock(uid, shop.menu, o.items);
       }
@@ -157,8 +164,8 @@ export const PartnerPage: React.FC<Props> = ({ authUser, onGoogleLogin, onExit }
           <button className={form.active ? btnDark : btnRed} onClick={() => { const next = { ...form, active: !form.active }; setForm(next); save(next); }}>
             {form.active ? 'Открыто: принимаем заказы' : 'Закрыто: заказы не принимаем'}
           </button>
-          <div className="flex gap-2">
-            {([['orders', 'Заказы'], ['menu', 'Меню'], ['clients', 'Клиенты'], ['data', 'Данные']] as const).map(([id, label]) => (
+          <div className="flex flex-wrap gap-2">
+            {([['orders', 'Заказы'], ['menu', 'Меню'], ['clients', 'Клиенты'], ['promos', 'Акции'], ['reviews', 'Отзывы'], ['data', 'Данные']] as const).map(([id, label]) => (
               <button key={id} className={tab === id ? btnDark : btn} onClick={() => setTab(id)}>{label}</button>
             ))}
           </div>
@@ -168,33 +175,57 @@ export const PartnerPage: React.FC<Props> = ({ authUser, onGoogleLogin, onExit }
               <div className={`${card} flex justify-between text-sm`}><span>Доставлено, к выплате вам</span><b>{som(orders.filter((o) => o.status === 'delivered').reduce((sum, o) => sum + o.totalSom, 0))}</b></div>
               <p className="text-sm text-neutral-500">Сегодня заказов: {orders.filter((o) => isToday(o.createdAt)).length}, доставлено: {orders.filter((o) => isToday(o.createdAt) && o.status === 'delivered').length}</p>
               {orders.length === 0 && <p className="text-sm text-neutral-500">Заказов пока нет. Держите эту страницу открытой: при новом заказе прозвучит сигнал.</p>}
+              <div className="flex flex-wrap gap-2 text-sm">
+                {([['Новые', ['new']], ['Готовятся', ['accepted', 'cooking']], ['Ждут курьера', ['ready']]] as const).map(([label, st]) => (
+                  <span key={label} className="px-3 py-1 rounded-full border border-neutral-300 bg-white">{label} · {orders.filter((o) => (st as readonly string[]).includes(o.status)).length}</span>
+                ))}
+              </div>
+              <div className="grid gap-2 sm:grid-cols-2">
               {sorted.map((o) => (
-                <div key={o.id} className={`${card} space-y-2 ${o.status === 'new' ? '!border-2 !border-teal-600' : ''}`}>
-                  {o.status === 'new' && <p className={`text-sm font-bold ${minutesSince(o.createdAt) >= 3 ? 'text-red-700' : 'text-teal-700'}`}>Ждёт ответа {minutesSince(o.createdAt)} мин</p>}
-                  <div className="flex justify-between text-sm"><b>{o.status === 'new' ? 'Новый заказ' : 'Заказ'} № {o.number}{o.customer && ` · ${o.customer}`}</b><span className="text-neutral-500">{fmt(o.createdAt)}</span></div>
+                <div key={o.id} className={`rounded-2xl border-2 p-3 space-y-2 ${TILE[o.status] || 'bg-white border-neutral-200'}`}>
+                  <div className="flex justify-between items-start gap-2">
+                    <b className="text-base">№ {o.number}{o.customer && ` · ${o.customer}`}</b>
+                    <span className={`text-xs font-semibold whitespace-nowrap ${o.status === 'new' && minutesSince(o.createdAt) >= 3 ? 'text-red-700' : 'text-neutral-600'}`}>
+                      {o.status === 'new' ? `ждёт ${minutesSince(o.createdAt)} мин` : fmt(o.createdAt)}
+                    </span>
+                  </div>
+                  <ul className="text-sm">{o.items.split(', ').map((line) => <li key={line}>{line.replace(/ ×(\d+)$/, ' — $1 шт.')}</li>)}</ul>
+                  <div className="flex justify-between text-sm"><b>{som(o.totalSom)}</b><span className="text-neutral-600">{STATUS[o.status]}</span></div>
                   {['new', 'accepted', 'cooking', 'ready'].includes(o.status) && <p className="text-xs text-neutral-500">Курьер назовёт номер {o.number}</p>}
-                  <ul>{o.items.split(', ').map((line) => <li key={line}>{line.replace(/ ×(\d+)$/, ' — $1 шт.')}</li>)}</ul>
-                  <div className="flex justify-between text-sm"><b>{som(o.totalSom)}</b>{o.status !== 'new' && <span className="text-neutral-500">{STATUS[o.status]}</span>}</div>
+                  {o.status === 'new' && (
+                    <div>
+                      <p className="text-xs text-neutral-600 mb-1">Будет готово через</p>
+                      <div className="flex flex-wrap gap-1">
+                        {MINUTES.map((m) => (
+                          <button key={m} aria-pressed={(pickMin[o.id] ?? 20) === m} onClick={() => setPickMin({ ...pickMin, [o.id]: m })}
+                            className={`px-3 py-1 rounded-full text-sm border ${(pickMin[o.id] ?? 20) === m ? 'bg-teal-600 border-teal-600 text-white' : 'border-neutral-300 bg-white'}`}>{m === 60 ? '1 час' : `${m} мин`}</button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                   {o.status === 'cooking' && o.readyMin > 0 && o.cookingAt > 0 && (
                     <div>
                       <p className={`text-sm font-semibold ${minutesSince(o.cookingAt) > o.readyMin ? 'text-red-700' : ''}`}>
                         {minutesSince(o.cookingAt) > o.readyMin ? `Опаздывает на ${minutesSince(o.cookingAt) - o.readyMin} мин` : `Осталось ${o.readyMin - minutesSince(o.cookingAt)} мин`}
+                        <span className="font-normal text-neutral-500"> · обещали {o.readyMin} мин</span>
                       </p>
-                      <div className="h-2 rounded-full bg-neutral-100"><div className={`h-2 rounded-full ${minutesSince(o.cookingAt) > o.readyMin ? 'bg-red-600' : 'bg-teal-600'}`} style={{ width: `${Math.min(100, (minutesSince(o.cookingAt) / o.readyMin) * 100)}%` }} /></div>
+                      <div className="h-2 rounded-full bg-white/70"><div className={`h-2 rounded-full ${minutesSince(o.cookingAt) > o.readyMin ? 'bg-red-600' : 'bg-teal-600'}`} style={{ width: `${Math.min(100, (minutesSince(o.cookingAt) / o.readyMin) * 100)}%` }} /></div>
                     </div>
                   )}
                   {o.status === 'rejected' && o.reason && <p className="text-sm text-neutral-500">Причина: {o.reason}</p>}
                   <div className="flex flex-wrap gap-2">
-                    {o.status === 'new' && <button className={btnDark} onClick={() => act(o, 'accepted')}>Принять</button>}
-                    {o.status === 'new' && rejecting !== o.id && <button className={btnRed} onClick={() => setRejecting(o.id)}>Отклонить</button>}
+                    {o.status === 'new' && <button className={btnDark} onClick={() => act(o, 'cooking', { readyMin: pickMin[o.id] ?? 20 })}>Принять · {pickMin[o.id] === 60 ? '1 час' : `${pickMin[o.id] ?? 20} мин`}</button>}
+                    {o.status === 'new' && rejecting !== o.id && <button className={btnRed} onClick={() => setRejecting(o.id)}>Нет блюда или отклонить</button>}
                     {o.status === 'new' && rejecting === o.id && REASONS.map((r) => <button key={r} className={btnRed} onClick={() => act(o, 'rejected', { reason: r })}>{r}</button>)}
                     {o.status === 'accepted' && <span className="text-sm self-center">Готовить, минут:</span>}
                     {o.status === 'accepted' && MINUTES.map((m) => <button key={m} className={btn} onClick={() => act(o, 'cooking', { readyMin: m })}>{m}</button>)}
                     {o.status === 'cooking' && <button className={btnDark} onClick={() => act(o, 'ready')}>Готово</button>}
+                    {o.status === 'cooking' && [5, 10].map((m) => <button key={m} className={btn} onClick={() => act(o, 'cooking', { readyMin: Math.min(180, o.readyMin + m), keepStart: true })}>+{m} мин</button>)}
                     {o.status === 'ready' && <button className={btn} onClick={() => act(o, 'onway')}>Отдал курьеру</button>}
                   </div>
                 </div>
               ))}
+              </div>
             </>
           )}
 
@@ -215,6 +246,8 @@ export const PartnerPage: React.FC<Props> = ({ authUser, onGoogleLogin, onExit }
           )}
 
           {tab === 'clients' && <ShopClients orders={orders} />}
+          {tab === 'promos' && <ShopOffers form={form} onChange={set} onSave={() => save()} saved={message} />}
+          {tab === 'reviews' && uid && <ShopReviews uid={uid} />}
           {tab === 'data' && dataForm}
         </>
       )}
