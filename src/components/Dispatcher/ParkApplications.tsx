@@ -26,7 +26,7 @@ const Row: React.FC<{ a: ParkApplication; onMessage: (m: string) => void }> = ({
   };
   const lines: [string, string][] = [
     ['ИНН', a.inn], ['ОКПО', a.okpo || '—'], ['Адрес', a.address], ['Города', a.cities.join(', ')],
-    ['Руководитель', a.director], ['Телефон', a.phone], ['Почта', a.email], ['Машин', String(a.cars)], ['Реквизиты', bankLine(a)], ['О таксопарке', a.about || '—']
+    ['Контактное лицо', a.director], ['Телефон', a.phone], ['Почта', a.email], ['Машин', String(a.cars)], ['Реквизиты', bankLine(a)], ['О таксопарке', a.about || '—']
   ];
   return (
     <div className={`${card} space-y-2`}>
