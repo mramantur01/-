@@ -308,7 +308,7 @@ export const ParkJoinPage: React.FC<{ authUser: User | null; onGoogleLogin: () =
         )}
         {step === 2 && (
           <>
-            <Field label={form === 'ИП' ? 'ФИО предпринимателя' : 'ФИО директора'}><input className={input} value={director} maxLength={100} onChange={(e) => setDirector(e.target.value)} /></Field>
+            <Field label={form === 'ИП' ? 'ФИО предпринимателя' : 'ФИО владельца парка'}><input className={input} value={director} maxLength={100} onChange={(e) => setDirector(e.target.value)} /></Field>
             <Field label="Телефон"><input className={input} type="tel" placeholder="+996 700 123 456" value={phone} maxLength={20} onChange={(e) => setPhone(e.target.value)} /></Field>
             <Field label="Сколько машин"><input className={input} inputMode="numeric" value={cars} onChange={(e) => setCars(digits(e.target.value, 5))} /></Field>
             <Field label="О таксопарке (необязательно)">

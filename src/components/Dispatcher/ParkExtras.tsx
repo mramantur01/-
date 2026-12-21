@@ -206,7 +206,7 @@ export const ParkStaff: React.FC<{ parkId: string; demo: boolean }> = ({ parkId,
         <button className={`${btnDark} w-full`}>Добавить</button>
       </form>
       {msg && <div className="text-sm text-neutral-600">{msg}</div>}
-      {list.length === 0 && <div className="text-sm text-neutral-500">Сотрудников пока нет. Вы входите как директор.</div>}
+      {list.length === 0 && <div className="text-sm text-neutral-500">Сотрудников пока нет. Вы входите как владелец парка.</div>}
       {list.map((m) => (
         <div key={m.email} className="flex justify-between items-center gap-2 border-t border-neutral-100 pt-2 text-sm">
           <div><div className="font-semibold">{m.email}</div><div className="text-xs text-neutral-500">{ROLE_TITLES[m.role]}</div></div>

@@ -175,7 +175,7 @@ const ParkRow: React.FC<{
           {!isDemoId(park.id) && <ParkUnanswered parkId={park.id} />}
           {!isDemoId(park.id) && <ParkRequisites parkId={park.id} />}
           {!isDemoId(park.id) && <ParkPayoutQueue parkId={park.id} onMessage={onMessage} />}
-          <div className="text-xs text-neutral-500">{park.email || 'адрес директора не задан'} • водителей: {count}</div>
+          <div className="text-xs text-neutral-500">{park.email || 'адрес владельца не задан'} • водителей: {count}</div>
         </div>
         <div className="text-sm text-right">Берёт <b>{currentPercent(rates)}%</b> из разрешённых {park.maxPercent}%</div>
       </div>
@@ -280,7 +280,7 @@ const ParkForm: React.FC<{ park: Park | null; onClose: () => void; onDone: (m: s
   const [busy, setBusy] = useState(false);
   const save = async () => {
     if (!name.trim()) return setErr('Напишите название парка.');
-    if (!/^[^@\s/]+@[^@\s/]+\.[^@\s/]+$/.test(email.trim())) return setErr('Напишите Google-адрес директора парка.');
+    if (!/^[^@\s/]+@[^@\s/]+\.[^@\s/]+$/.test(email.trim())) return setErr('Напишите Google-адрес владельца парка.');
     setBusy(true);
     setErr(null);
     try {
@@ -293,7 +293,7 @@ const ParkForm: React.FC<{ park: Park | null; onClose: () => void; onDone: (m: s
     <div className={`${card} space-y-2 border-teal-500`}>
       <div className="font-black">{park ? 'Изменить таксопарк' : 'Новый таксопарк'}</div>
       <label className="block text-sm">Название<input className={input} value={name} onChange={(e) => setName(e.target.value)} /></label>
-      <label className="block text-sm">Google-адрес директора (им он войдёт на сайт)<input className={input} type="email" value={email} onChange={(e) => setEmail(e.target.value)} /></label>
+      <label className="block text-sm">Google-адрес владельца парка (им он войдёт на сайт)<input className={input} type="email" value={email} onChange={(e) => setEmail(e.target.value)} /></label>
       <label className="block text-sm">
         Парку разрешено добавить не больше, % (до {PARK_LIMIT})
         <input className={input} inputMode="numeric" value={max} onChange={(e) => setMax(e.target.value.replace(/\D/g, ''))} />
