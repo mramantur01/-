@@ -3,6 +3,7 @@ import { watchShopApplications } from '../../services/shopJoinService';
 import { watchShopPayouts } from '../../services/shopService';
 import { ParkApplication, watchParkApplications } from '../../services/parkJoinService';
 import { ParkApplications } from './ParkApplications';
+import { AuditView } from './AuditView';
 import { tooltipText } from '../../utils/tooltipText';
 import { watchDriverLocations, STALE_AFTER_MS, type DriverLocation } from '../../services/ownerService';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -76,7 +77,7 @@ import { BusinessCompanies } from './BusinessCompanies';
 import { ShopApprovals } from './ShopApprovals';
 import { fetchAllCandidates, fetchMyPark, lastDigits, parkCan, setDriverPark, watchParks, type Park } from '../../services/parkService';
 
-type Tab = 'live' | 'apps' | 'drivers' | 'prices' | 'support' | 'stats' | 'sos' | 'money' | 'news' | 'parks';
+type Tab = 'live' | 'apps' | 'drivers' | 'prices' | 'support' | 'stats' | 'sos' | 'money' | 'news' | 'parks' | 'audit';
 
 const STATUS_RU: Record<string, string> = {
   SEARCHING: 'Ищет водителя',
@@ -238,7 +239,7 @@ export const OwnerWebPanel: React.FC<Props> = ({ authUser, onGoogleLogin, onExit
         ] as [Tab, string, number][])
       : []),
     ['sos', 'SOS', sos.filter((a) => !a.resolved).length],
-    ...(isAdmin ? ([['money', 'Деньги', 0], ['news', 'Объявления', 0]] as [Tab, string, number][]) : [])
+    ...(isAdmin ? ([['money', 'Деньги', 0], ['news', 'Объявления', 0], ['audit', 'Журнал', 0]] as [Tab, string, number][]) : [])
   ];
 
   return (
@@ -292,6 +293,7 @@ export const OwnerWebPanel: React.FC<Props> = ({ authUser, onGoogleLogin, onExit
       </nav>
 
       {tab === 'money' && isAdmin && <div className="space-y-3"><CompanyAccounts parks={parks} /><BusinessCompanies /><MoneyTab drivers={drivers} cfg={cfg} taxPeriods={taxPeriods} /></div>}
+      {tab === 'audit' && isAdmin && <AuditView />}
       {tab === 'news' && isAdmin && <NewsTab staffUid={authUser.uid} drivers={drivers.length} />}
       {tab === 'sos' && <SosTab alerts={sos} staffUid={authUser.uid} />}
       {tab === 'live' && (

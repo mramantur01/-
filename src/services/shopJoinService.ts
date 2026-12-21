@@ -3,6 +3,7 @@
  * The owner checks the application and approves it; only then customers see the venue. Access: firestore.rules.
  */
 import { collection, doc, getDoc, getDocs, onSnapshot, serverTimestamp, setDoc, writeBatch } from 'firebase/firestore';
+import { logAction } from './auditService';
 import { auth, db } from '../firebase';
 import { BankDetails, bankFields, bankFrom } from './parkJoinService';
 import { Shop, ShopKind, saveShop } from './shopService';
@@ -110,15 +111,18 @@ export async function fetchShopDocs(uid: string): Promise<Partial<Record<ShopDoc
 }
 
 export async function approveShopApplication(uid: string): Promise<void> {
+  logAction(`Одобрено кафе или магазин ${uid.slice(0, 6)}`);
   const batch = writeBatch(db);
   batch.update(doc(db, 'shops', uid), { approved: true });
   batch.update(doc(db, 'shop_applications', uid), { status: 'approved', reviewedAt: serverTimestamp() });
   await batch.commit();
 }
 
-export const rejectShopApplication = (uid: string, reason: string) =>
-  writeBatch(db)
+export const rejectShopApplication = (uid: string, reason: string) => {
+  logAction(`Отклонена заявка кафе или магазина: ${reason.slice(0, 60)}`);
+  return writeBatch(db)
     .update(doc(db, 'shop_applications', uid), { status: 'rejected', rejectReason: reason.trim().slice(0, 200), reviewedAt: serverTimestamp() })
     .commit();
+};
 
 export type { Shop };

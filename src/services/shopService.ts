@@ -4,6 +4,7 @@
  */
 import { addDoc, collection, deleteDoc, doc, getDoc, limit, onSnapshot, query, serverTimestamp, setDoc, updateDoc, where } from 'firebase/firestore';
 import { db } from '../firebase';
+import { logAction } from './auditService';
 
 export type ShopKind = 'Из кафе' | 'Продукты' | 'Аптека';
 /** qty: how many the venue has; 0 means run out. Empty in the form until the venue types it. */
@@ -191,7 +192,10 @@ export const watchDelivered = (onValue: (byShop: Record<string, number>) => void
 export const watchAllShops = (onValue: (shops: Shop[]) => void, onError: (e: Error) => void) =>
   onSnapshot(query(collection(db, 'shops'), limit(300)), (snap) => onValue(snap.docs.map((d) => toShop(d.id, d.data()))), onError);
 
-export const setShopApproved = (id: string, approved: boolean) => updateDoc(doc(db, 'shops', id), { approved });
+export const setShopApproved = (id: string, approved: boolean) => {
+  logAction(`${approved ? 'Показано клиентам' : 'Скрыто от клиентов'} кафе или магазин ${id.slice(0, 6)}`);
+  return updateDoc(doc(db, 'shops', id), { approved });
+};
 
 export interface ShopReview { id: string; stars: number; comment: string; name: string; reply: string; createdAt: number }
 
@@ -253,5 +257,7 @@ export const watchShopPayouts = (shopId: string | null, onData: (p: ShopPayout[]
 export const requestShopPayout = (shopId: string, amountSom: number) =>
   addDoc(collection(db, 'shop_payouts'), { shopId, amountSom: Math.round(amountSom), status: 'pending', createdAt: serverTimestamp() });
 
-export const settleShopPayout = (id: string, status: 'paid' | 'rejected') =>
-  updateDoc(doc(db, 'shop_payouts', id), { status, paidAt: serverTimestamp() });
+export const settleShopPayout = (id: string, status: 'paid' | 'rejected') => {
+  logAction(`Выплата кафе или магазину ${status === 'paid' ? 'отмечена выплаченной' : 'отклонена'} (${id.slice(0, 6)})`);
+  return updateDoc(doc(db, 'shop_payouts', id), { status, paidAt: serverTimestamp() });
+};

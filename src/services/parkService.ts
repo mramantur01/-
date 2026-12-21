@@ -20,6 +20,7 @@ import {
   writeBatch
 } from 'firebase/firestore';
 import { getAllDocs } from './allDocs';
+import { logAction } from './auditService';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { app, auth, db } from '../firebase';
 import { demoCandidates, demoOn, demoParkBalance, demoParks, demoParkRates, demoPerms, isDemoId, refuseDemo } from './demo';
@@ -69,6 +70,7 @@ export type ParkPerm = (typeof PARK_PERMS)[number]['key'];
 export const parkCan = (park: Park | null, key: ParkPerm) => park?.perms[key] ?? PARK_PERMS.find((p) => p.key === key)!.on;
 
 export async function setParkPerm(parkId: string, key: ParkPerm, on: boolean): Promise<void> {
+  logAction(`Парку ${parkId.slice(0, 6)}: право «${key}» ${on ? 'включено' : 'выключено'}`);
   if (isDemoId(parkId)) {
     demoPerms[parkId] = { ...demoPerms[parkId], [key]: on };
     return;
@@ -248,6 +250,7 @@ export async function requestParkPayout(amountSom: number, phone: string): Promi
 }
 
 export async function addParkPayment(parkId: string, amountSom: number): Promise<void> {
+  logAction(`Записана выплата парку ${parkId.slice(0, 6)}: ${Math.round(amountSom)} сом`);
   refuseDemo(parkId);
   await setDoc(doc(db, 'park_balances', parkId), { paidSom: increment(Math.round(amountSom)), updatedAt: serverTimestamp() }, { merge: true });
 }

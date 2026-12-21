@@ -23,6 +23,7 @@ import {
   Timestamp
 } from 'firebase/firestore';
 import { getAllDocs } from './allDocs';
+import { logAction } from './auditService';
 import { db } from '../firebase';
 import { demoNews, demoSos, demoActiveRides, demoApplications, demoBalance, demoCars, demoDrivers, demoOn, demoRides, demoTickets, isDemoId, refuseDemo } from './demo';
 import { fetchParkPeriods, spansOf, type ParkSpan } from './parkService';
@@ -268,6 +269,7 @@ export async function fetchPhotos(uid: string): Promise<Record<string, string>> 
 
 /** Same as the app: role "driver", face photo for passengers, application approved. */
 export async function approveApplication(a: DriverApplication, parkId = ''): Promise<void> {
+  logAction(`Одобрен водитель ${a.fullName}`);
   refuseDemo(a.uid);
   const batch = writeBatch(db);
   try {
@@ -306,6 +308,7 @@ export async function approveApplication(a: DriverApplication, parkId = ''): Pro
 }
 
 export async function rejectApplication(uid: string, reason: string): Promise<void> {
+  logAction(`Отклонена заявка водителя: ${reason.slice(0, 60)}`);
   refuseDemo(uid);
   await updateDoc(doc(db, 'driver_applications', uid), {
     status: 'rejected',
@@ -391,6 +394,7 @@ export async function fetchDriverPhone(uid: string): Promise<string> {
 }
 
 export async function setDriverBlocked(uid: string, blocked: boolean): Promise<void> {
+  logAction(`${blocked ? 'Заблокирован' : 'Разблокирован'} водитель ${uid.slice(0, 6)}`);
   refuseDemo(uid);
   // The owner's own block must not be lifted by a park.
   await updateDoc(doc(db, 'roles', uid), { role: blocked ? 'driver_blocked' : 'driver', blocked, blockedByPark: deleteField() });

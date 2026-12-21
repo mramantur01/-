@@ -4,6 +4,7 @@
  * Bank details are where the owner sends the park's share. Access: firestore.rules.
  */
 import { collection, doc, getDoc, getDocs, increment, onSnapshot, query, serverTimestamp, setDoc, where, writeBatch } from 'firebase/firestore';
+import { logAction } from './auditService';
 import { auth, db } from '../firebase';
 
 export interface BankDetails {
@@ -160,6 +161,7 @@ export const addParkContract = (uid: string, data: string) =>
   setDoc(doc(db, 'park_applications', uid, 'docs', 'contract'), { data, createdAt: serverTimestamp() });
 
 export async function approvePark(a: ParkApplication, maxPercent: number): Promise<void> {
+  logAction(`Одобрен таксопарк ${a.name}, лимит ${maxPercent}%`);
   const invite = await getDoc(doc(db, 'park_invites', a.email));
   if (invite.exists() && invite.data().parkId !== a.uid) throw new Error(`Адрес ${a.email} уже привязан к другому таксопарку`);
   const batch = writeBatch(db);
@@ -176,6 +178,7 @@ export async function approvePark(a: ParkApplication, maxPercent: number): Promi
 }
 
 export async function rejectPark(uid: string, reason: string): Promise<void> {
+  logAction(`Отклонена заявка таксопарка: ${reason.slice(0, 60)}`);
   const batch = writeBatch(db);
   batch.update(doc(db, 'park_applications', uid), { status: 'rejected', rejectReason: reason.trim().slice(0, 200), reviewedAt: serverTimestamp() });
   await batch.commit();
