@@ -180,14 +180,6 @@ export const OwnerWebPanel: React.FC<Props> = ({ authUser, onGoogleLogin, onExit
     return () => us.forEach((u) => u());
   }, [isAdmin]);
 
-  if (!authUser) {
-    return (
-      <Gate title="Вход для владельца, диспетчеров и таксопарков" onExit={onExit}>
-        <p className="text-sm text-neutral-600 mb-4">Войдите тем же Google-аккаунтом, что и в приложении KG Taxi.</p>
-        <button className={btnDark} onClick={onGoogleLogin}>Войти через Google</button>
-      </Gate>
-    );
-  }
   const [payoutWait, setPayoutWait] = useState(0);
   const [shopWait, setShopWait] = useState(0);
   const [shopPayWait, setShopPayWait] = useState(0);
@@ -200,6 +192,14 @@ export const OwnerWebPanel: React.FC<Props> = ({ authUser, onGoogleLogin, onExit
     const d = watchShopPayouts(null, (x) => setShopPayWait(x.filter((y) => y.status === 'pending').length), () => {});
     return () => { a(); b(); c(); d(); };
   }, [isAdmin]);
+  if (!authUser) {
+    return (
+      <Gate title="Вход для владельца, диспетчеров и таксопарков" onExit={onExit}>
+        <p className="text-sm text-neutral-600 mb-4">Войдите тем же Google-аккаунтом, что и в приложении KG Taxi.</p>
+        <button className={btnDark} onClick={onGoogleLogin}>Войти через Google</button>
+      </Gate>
+    );
+  }
   const daysTo = (d: string) => {
     const m = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(d.trim());
     return m ? Math.ceil((new Date(+m[3], +m[2] - 1, +m[1]).getTime() - Date.now()) / 86_400_000) : null;
