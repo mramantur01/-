@@ -1,5 +1,6 @@
 import { watchAllParkCars, watchPendingParkPayouts } from '../../services/parkTeamService';
 import { watchShopApplications } from '../../services/shopJoinService';
+import { watchShopPayouts } from '../../services/shopService';
 import { ParkApplication, watchParkApplications } from '../../services/parkJoinService';
 import { ParkApplications } from './ParkApplications';
 import { tooltipText } from '../../utils/tooltipText';
@@ -188,13 +189,15 @@ export const OwnerWebPanel: React.FC<Props> = ({ authUser, onGoogleLogin, onExit
   }
   const [payoutWait, setPayoutWait] = useState(0);
   const [shopWait, setShopWait] = useState(0);
+  const [shopPayWait, setShopPayWait] = useState(0);
   const [parkCars, setParkCars] = useState<{ parkId: string; name: string; plate: string; insuranceUntil: string; inspectionUntil: string }[]>([]);
   useEffect(() => {
     if (!isAdmin) return;
     const a = watchPendingParkPayouts(setPayoutWait);
     const b = watchAllParkCars(setParkCars);
     const c = watchShopApplications((x) => setShopWait(x.filter((y) => y.status === 'pending').length), () => {});
-    return () => { a(); b(); c(); };
+    const d = watchShopPayouts(null, (x) => setShopPayWait(x.filter((y) => y.status === 'pending').length), () => {});
+    return () => { a(); b(); c(); d(); };
   }, [isAdmin]);
   const daysTo = (d: string) => {
     const m = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(d.trim());
@@ -260,11 +263,12 @@ export const OwnerWebPanel: React.FC<Props> = ({ authUser, onGoogleLogin, onExit
           <button className="ml-2 underline" onClick={() => setError(null)}>Скрыть</button>
         </div>
       )}
-      {isAdmin && (payoutWait > 0 || shopWait > 0 || expiring > 0 || parkApps.some((a) => a.status === 'pending')) && (
+      {isAdmin && (payoutWait > 0 || shopWait > 0 || shopPayWait > 0 || expiring > 0 || parkApps.some((a) => a.status === 'pending')) && (
         <div className="mb-3 p-3 rounded-2xl bg-amber-50 text-amber-900 text-sm space-y-1">
           <div className="font-bold">Нужно внимание</div>
           {parkApps.filter((a) => a.status === 'pending').length > 0 && <button className="block underline" onClick={() => setTab('parks')}>Новые заявки таксопарков: {parkApps.filter((a) => a.status === 'pending').length}</button>}
           {shopWait > 0 && <button className="block underline" onClick={() => setTab('apps')}>Новые заявки кафе и магазинов: {shopWait}</button>}
+          {shopPayWait > 0 && <button className="block underline" onClick={() => setTab('apps')}>Кафе и магазины просят выплату: {shopPayWait}</button>}
           {payoutWait > 0 && <button className="block underline" onClick={() => setTab('parks')}>Парки просят вывести деньги: {payoutWait}</button>}
           {expiring > 0 && <div>Машин парков со страховкой или техосмотром, что скоро кончится: {expiring}</div>}
         </div>

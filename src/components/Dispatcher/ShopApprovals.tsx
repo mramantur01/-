@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { btn, btnDark, card, som, telHref } from './panelUi';
-import { Shop, setShopApproved, watchAllShops, watchDelivered } from '../../services/shopService';
+import { Shop, ShopPayout, setShopApproved, settleShopPayout, watchAllShops, watchDelivered, watchShopPayouts } from '../../services/shopService';
 import { ShopApplication, ShopDocKind, approveShopApplication, fetchShopDocs, rejectShopApplication, shopDocs, watchShopApplications } from '../../services/shopJoinService';
 
 const bankLine = (b: NonNullable<ShopApplication['bank']>) =>
@@ -55,6 +55,8 @@ export const ShopApprovals: React.FC = () => {
   const [error, setError] = useState('');
   const [sums, setSums] = useState<Record<string, number>>({});
   const [apps, setApps] = useState<ShopApplication[]>([]);
+  const [payouts, setPayouts] = useState<ShopPayout[]>([]);
+  useEffect(() => watchShopPayouts(null, setPayouts, () => setError('Не удалось загрузить выплаты')), []);
   useEffect(() => watchShopApplications(setApps, () => setError('Не удалось загрузить заявки')), []);
   useEffect(() => watchDelivered(setSums, () => setError('Не удалось загрузить суммы')), []);
   useEffect(() => watchAllShops(setShops, () => setError('Не удалось загрузить заведения')), []);
@@ -74,6 +76,15 @@ export const ShopApprovals: React.FC = () => {
             <b>{s.name}</b> · {s.kind} · {s.city}, {s.address}
             <div className="text-neutral-500"><a className="underline" href={telHref(s.phone)}>{s.phone}</a> · позиций в меню: {s.menu.length}</div>
             {sums[s.id] > 0 && <div className="font-semibold">Доставлено еды на {som(sums[s.id])}</div>}
+            {payouts.filter((p) => p.shopId === s.id && p.status === 'pending').map((p) => (
+              <div key={p.id} className="mt-1 rounded-lg bg-amber-50 border border-amber-200 p-2 flex items-center justify-between gap-2">
+                <span>Просит выплату: <b>{som(p.amountSom)}</b></span>
+                <span className="flex gap-1">
+                  <button className={btnDark} onClick={() => window.confirm(`Вы перевели ${p.amountSom} сом заведению «${s.name}»?`) && settleShopPayout(p.id, 'paid').catch(() => setError('Не удалось сохранить'))}>Выплачено</button>
+                  <button className={btn} onClick={() => settleShopPayout(p.id, 'rejected').catch(() => setError('Не удалось сохранить'))}>Отказать</button>
+                </span>
+              </div>
+            ))}
             {apps.find((a) => a.uid === s.id) && <ApplicationBox app={apps.find((a) => a.uid === s.id)!} shop={s} />}
           </div>
           <button className={s.approved ? btn : btnDark} onClick={() => toggle(s)}>{s.approved ? 'Скрыть' : 'Одобрить'}</button>

@@ -3,10 +3,13 @@ import { User, signOut } from 'firebase/auth';
 import { auth } from '../../firebase';
 import { ShopClients } from './ShopClients';
 import { ShopReports } from './ShopReports';
+import { ShopMoney } from './ShopMoney';
 import { ShopStaffTab } from './ShopStaffTab';
 import { ShopOffers, ShopReviews } from './ShopOffers';
+import { MenuExtras } from './ShopMenuExtras';
+import { ShopSchedule } from './ShopSchedule';
 import { btn, btnDark, btnRed, card, fmt, input, som } from '../Dispatcher/panelUi';
-import { ShopRole, saveMenuOnly, MenuItem, Shop, ShopForm, ShopKind, ShopOrder, saveShop, setOrderStatus, takeFromStock, watchMyRating, watchMyShop, watchShopOrders } from '../../services/shopService';
+import { ShopRole, saveMenuOnly, MenuItem, Shop, ShopForm, ShopKind, ShopOrder, saveShop, setOrderStatus, takeFromStock, watchMyRating, watchMyShop, watchShopOrders, watchShopReviews } from '../../services/shopService';
 
 const KINDS: [ShopKind, string][] = [['Из кафе', 'Кафе или ресторан'], ['Продукты', 'Продуктовый магазин'], ['Аптека', 'Аптека']];
 const CITIES = ['Бишкек', 'Кант', 'Ош', 'Чолпон-Ата', 'Каракол', 'Джалал-Абад', 'Талас', 'Нарын', 'Баткен'];
@@ -22,15 +25,31 @@ const TILE: Record<string, string> = {
 const REASONS = ['Нет блюда', 'Много заказов', 'Закрываемся'];
 const isToday = (t: number) => new Date(t).toDateString() === new Date().toDateString();
 
-const beep = () => {
+/** loud: nobody took the order for 3 minutes, so the signal is lower, longer and louder. */
+const beep = (loud = false) => {
   try {
     const ctx = new AudioContext();
     const osc = ctx.createOscillator();
-    osc.connect(ctx.destination);
-    osc.frequency.value = 880;
+    const gain = ctx.createGain();
+    gain.gain.value = loud ? 1 : 0.4;
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.type = loud ? 'square' : 'sine';
+    osc.frequency.value = loud ? 660 : 880;
     osc.start();
-    osc.stop(ctx.currentTime + 0.4);
+    osc.stop(ctx.currentTime + (loud ? 1 : 0.4));
   } catch { /* sound is optional */ }
+};
+
+/** A plain receipt in a new window: for the kitchen or the courier. */
+const printReceipt = (o: { number: string; customer: string; items: string; totalSom: number; createdAt: number }, shopName: string) => {
+  const w = window.open('', '_blank', 'width=360,height=520');
+  if (!w) return;
+  const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
+  w.document.write(`<title>Заказ ${esc(o.number)}</title><body style="font:14px monospace;width:300px"><b>${esc(shopName)}</b><br>Заказ №${esc(o.number)}<br>${new Date(o.createdAt).toLocaleString('ru-RU')}<br>Клиент: ${esc(o.customer)}<hr>${o.items.split(', ').map(esc).join('<br>')}<hr><b>Итого: ${o.totalSom} сом</b></body>`);
+  w.document.close();
+  w.focus();
+  w.print();
 };
 
 /** venueId and role are set when the signed-in person is a cook or a cashier of somebody else's venue. */
@@ -44,7 +63,7 @@ export const PartnerPage: React.FC<Props> = ({ authUser, onGoogleLogin, onExit, 
   const [shop, setShop] = useState<Shop | null | undefined>(undefined);
   const [form, setForm] = useState<ShopForm>(EMPTY);
   const [orders, setOrders] = useState<ShopOrder[]>([]);
-  const [tab, setTab] = useState<'orders' | 'menu' | 'clients' | 'reports' | 'promos' | 'reviews' | 'staff' | 'data'>('orders');
+  const [tab, setTab] = useState<'orders' | 'menu' | 'clients' | 'reports' | 'money' | 'promos' | 'reviews' | 'staff' | 'data'>('orders');
   const [message, setMessage] = useState('');
   const [rating, setRating] = useState<[number, number]>([0, 0]);
   /** The order being rejected: its reason is chosen first. */
@@ -53,6 +72,8 @@ export const PartnerPage: React.FC<Props> = ({ authUser, onGoogleLogin, onExit, 
   const [pickMin, setPickMin] = useState<Record<string, number>>({});
   /** Ticks so the waiting and cooking times stay current. */
   const [now, setNow] = useState(Date.now());
+  /** Reviews with text that the venue has not answered yet. */
+  const [toAnswer, setToAnswer] = useState(0);
   const filled = useRef(false);
 
   useEffect(() => {
@@ -68,17 +89,22 @@ export const PartnerPage: React.FC<Props> = ({ authUser, onGoogleLogin, onExit, 
     }, fail);
     const stopOrders = watchShopOrders(uid, setOrders, fail);
     const stopRating = watchMyRating(uid, (average, count) => setRating([average, count]));
-    return () => { stopShop(); stopOrders(); stopRating(); };
+    const stopReviews = staff && role === 'cook' ? () => {} : watchShopReviews(uid, (l) => setToAnswer(l.filter((r) => r.comment && !r.reply).length), () => {});
+    return () => { stopShop(); stopOrders(); stopRating(); stopReviews(); };
   }, [uid]);
 
   // Rings until every new order is accepted or refused.
   const waiting = orders.some((o) => o.status === 'new');
   useEffect(() => {
     if (!waiting) return;
-    beep();
-    const id = window.setInterval(beep, 4000);
+    const ring = () => {
+      const oldest = Math.min(...orders.filter((o) => o.status === 'new').map((o) => o.createdAt));
+      beep(Date.now() - oldest > 180_000);
+    };
+    ring();
+    const id = window.setInterval(ring, 4000);
     return () => window.clearInterval(id);
-  }, [waiting]);
+  }, [waiting, orders]);
   useEffect(() => {
     const id = window.setInterval(() => setNow(Date.now()), 15000);
     return () => window.clearInterval(id);
@@ -141,7 +167,8 @@ export const PartnerPage: React.FC<Props> = ({ authUser, onGoogleLogin, onExit, 
       <button className={btn} onClick={markPlace}>{form.lat === undefined ? 'Отметить место (я сейчас в заведении)' : 'Место отмечено ✓ (отметить заново)'}</button>
       {form.lat === undefined && <p className="text-xs text-amber-800">Без этого курьер не увидит дорогу к вам на карте.</p>}
       <label className="block text-sm font-semibold">Телефон<input className={input} maxLength={20} inputMode="tel" value={form.phone} onChange={(e) => set({ phone: e.target.value })} /></label>
-      <label className="block text-sm font-semibold">Часы работы<input className={input} maxLength={30} value={form.hours} onChange={(e) => set({ hours: e.target.value })} /></label>
+      <ShopSchedule form={form} onChange={set} />
+      <label className="block text-sm font-semibold">Часы работы (текстом, для клиентов)<input className={input} maxLength={30} value={form.hours} onChange={(e) => set({ hours: e.target.value })} /></label>
       <button className={btnDark} onClick={() => save()}>{shop ? 'Сохранить' : 'Отправить на проверку'}</button>
     </div>
   );
@@ -170,9 +197,14 @@ export const PartnerPage: React.FC<Props> = ({ authUser, onGoogleLogin, onExit, 
           {!staff && <button className={form.active ? btnDark : btnRed} onClick={() => { const next = { ...form, active: !form.active }; setForm(next); save(next); }}>
             {form.active ? 'Открыто: принимаем заказы' : 'Закрыто: заказы не принимаем'}
           </button>}
+          {!staff && form.active && (
+            (form.pausedUntil || 0) > now
+              ? <button className={btnRed} onClick={() => { const next = { ...form, pausedUntil: 0 }; setForm(next); save(next); }}>Перерыв до {new Date(form.pausedUntil || 0).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}. Открыть сейчас</button>
+              : <button className={btn} onClick={() => { const next = { ...form, pausedUntil: Date.now() + 3_600_000 }; setForm(next); save(next); }}>Закрыть на 1 час</button>
+          )}
           <div className="flex flex-wrap gap-2">
-            {([['orders', 'Заказы'], ['menu', 'Меню'], ['clients', 'Клиенты'], ['reports', 'Отчёты'], ['promos', 'Акции'], ['reviews', 'Отзывы'], ['staff', 'Сотрудники'], ['data', 'Данные']] as const).filter(([id]) => !role || (role === 'cook' ? ['orders', 'menu'] : ['orders', 'clients', 'reports', 'reviews']).includes(id)).map(([id, label]) => (
-              <button key={id} className={tab === id ? btnDark : btn} onClick={() => setTab(id)}>{label}</button>
+            {([['orders', 'Заказы'], ['menu', 'Меню'], ['clients', 'Клиенты'], ['reports', 'Отчёты'], ['money', 'Выплаты'], ['promos', 'Акции'], ['reviews', 'Отзывы'], ['staff', 'Сотрудники'], ['data', 'Данные']] as const).filter(([id]) => !role || (role === 'cook' ? ['orders', 'menu'] : ['orders', 'clients', 'reports', 'reviews']).includes(id)).map(([id, label]) => (
+              <button key={id} className={tab === id ? btnDark : btn} onClick={() => setTab(id)}>{label}{id === 'reviews' && toAnswer > 0 ? ` · ${toAnswer}` : ''}</button>
             ))}
           </div>
 
@@ -220,6 +252,7 @@ export const PartnerPage: React.FC<Props> = ({ authUser, onGoogleLogin, onExit, 
                   )}
                   {o.status === 'rejected' && o.reason && <p className="text-sm text-neutral-500">Причина: {o.reason}</p>}
                   <div className="flex flex-wrap gap-2">
+                    <button className={btn} onClick={() => printReceipt(o, shop?.name || '')}>Печать</button>
                     {o.status === 'new' && <button className={btnDark} onClick={() => act(o, 'cooking', { readyMin: pickMin[o.id] ?? 20 })}>Принять · {pickMin[o.id] === 60 ? '1 час' : `${pickMin[o.id] ?? 20} мин`}</button>}
                     {o.status === 'new' && rejecting !== o.id && <button className={btnRed} onClick={() => setRejecting(o.id)}>Нет блюда или отклонить</button>}
                     {o.status === 'new' && rejecting === o.id && REASONS.map((r) => <button key={r} className={btnRed} onClick={() => act(o, 'rejected', { reason: r })}>{r}</button>)}
@@ -239,7 +272,8 @@ export const PartnerPage: React.FC<Props> = ({ authUser, onGoogleLogin, onExit, 
             <div className={`${card} space-y-2`}>
               <div className="flex gap-2 text-xs text-neutral-500"><span className="flex-1">Название</span><span className="w-20">Цена, сом</span><span className="w-16">Сколько</span><span className="w-10" /></div>
               {form.menu.map((m, i) => (
-                <div key={i} className="flex gap-2">
+                <React.Fragment key={i}>
+                <div className="flex gap-2">
                   <input className={`${input} flex-1 min-w-0`} placeholder="Блюдо или товар" maxLength={40} value={m.name} onChange={(e) => setItem(i, { name: e.target.value })} />
                   <input className={`${input} !w-20 shrink-0`} placeholder="сом" inputMode="numeric" value={m.price || ''} onChange={(e) => setItem(i, { price: Number(e.target.value.replace(/\D/g, '').slice(0, 6)) })} />
                   <input className={`${input} !w-16 shrink-0 ${m.qty === 0 ? '!border-red-400' : ''}`} placeholder="кол-во" aria-label="Количество" inputMode="numeric" value={m.qty ?? ''} onChange={(e) => { const v = e.target.value.replace(/\D/g, '').slice(0, 4); setItem(i, { qty: v === '' ? undefined : Number(v) }); }} />
@@ -248,6 +282,8 @@ export const PartnerPage: React.FC<Props> = ({ authUser, onGoogleLogin, onExit, 
                     : <button className={btn} onClick={() => { const next = { ...form, menu: form.menu.map((x, n) => (n === i ? { ...x, was: x.qty, qty: 0 } : x)) }; setForm(next); save(next); }}>Закончилось</button>)}
                   <button className={btnRed} aria-label="Удалить" onClick={() => set({ menu: form.menu.filter((_, n) => n !== i) })}>✕</button>
                 </div>
+                {m.name.trim() && <MenuExtras item={m} photosTotal={form.menu.filter((x) => x.photo).length} onChange={(p) => setItem(i, p)} />}
+                </React.Fragment>
               ))}
               {form.menu.length < 150 && <button className={btn} onClick={() => set({ menu: [...form.menu, { name: '', price: 0 }] })}>+ Добавить</button>}
               <div><button className={btnDark} onClick={() => save()}>Сохранить меню</button></div>
@@ -256,6 +292,7 @@ export const PartnerPage: React.FC<Props> = ({ authUser, onGoogleLogin, onExit, 
 
           {tab === 'clients' && <ShopClients orders={orders} />}
           {tab === 'reports' && <ShopReports orders={orders} />}
+          {tab === 'money' && !staff && uid && <ShopMoney shopId={uid} orders={orders} />}
           {tab === 'staff' && !staff && uid && <ShopStaffTab shopId={uid} />}
           {tab === 'promos' && <ShopOffers form={form} onChange={set} onSave={() => save()} saved={message} />}
           {tab === 'reviews' && uid && <ShopReviews uid={uid} />}
