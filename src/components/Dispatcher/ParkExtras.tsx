@@ -2,7 +2,6 @@
 import React, { useEffect, useState } from 'react';
 import { AppRide, DocDate, DriverApplication, DriverLocation, DriverRow, PHOTO_TITLES, daysLeft, fetchPhotos, parkChecksApplication, watchParkApplications } from '../../services/ownerService';
 import { ParkBank, ParkPayout, requestParkWithdrawal, settleParkPayout, watchParkBank, watchParkPayouts } from '../../services/parkJoinService';
-import { requestParkPayout, watchPayoutOn } from '../../services/parkService';
 import { ParkCar, ROLE_NOTES, ROLE_TITLES, StaffMember, addParkStaff, addRentPayment, deleteParkCar, rentOwed, removeParkStaff, saveParkCar, watchParkCars, watchParkStaff } from '../../services/parkTeamService';
 import type { ParkRate } from '../../services/parkService';
 import { ChatMessage, ParkBonus, saveParkBonus, sendParkChat, watchParkBonus, watchParkChat } from '../../services/parkChatService';
@@ -469,12 +468,11 @@ const PAYOUT_TEXT = { pending: 'ждёт перевода', paid: 'переве�
 export const ParkWithdraw: React.FC<{ parkId: string; share: number; demo: boolean; onMessage: (t: string) => void }> = ({ parkId, share, demo, onMessage }) => {
   const [bank, setBank] = useState<ParkBank | null | undefined>(undefined);
   const [list, setList] = useState<ParkPayout[]>([]);
-  const [auto, setAuto] = useState(false);
   const [sum, setSum] = useState('');
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (demo) { setBank(null); return; }
-    const us = [watchParkBank(parkId, setBank, () => setBank(null)), watchParkPayouts(parkId, setList, () => {}), watchPayoutOn(setAuto)];
+    const us = [watchParkBank(parkId, setBank, () => setBank(null)), watchParkPayouts(parkId, setList, () => {})];
     return () => us.forEach((u) => u());
   }, [parkId, demo]);
   const waiting = list.filter((p) => p.status === 'pending').reduce((n, p) => n + p.amountSom, 0);
@@ -486,10 +484,8 @@ export const ParkWithdraw: React.FC<{ parkId: string; share: number; demo: boole
     if (!(amount >= 100 && amount <= free)) return onMessage(`Сумма от 100 до ${som(free)}`);
     if (!window.confirm(`Вывести ${som(amount)}?\n${where(bank)}`)) return;
     setBusy(true);
-    // The bank sends at once when it is connected; otherwise the owner gets a request and transfers by hand.
-    const job = auto && bank.kind === 'phone'
-      ? requestParkPayout(amount, bank.phone).then((r) => onMessage(r === 'sent' ? `Деньги отправлены: ${som(amount)}` : 'Перевод проверяется. Владелец свяжется с вами.'))
-      : requestParkWithdrawal(parkId, amount, bank).then(() => onMessage('Заявка отправлена владельцу. Он переведёт деньги и отметит выплату.'));
+    // A park never takes money out by itself: the owner of KG Taxi gets a request, transfers and marks it.
+    const job = requestParkWithdrawal(parkId, amount, bank).then(() => onMessage('Заявка отправлена владельцу. Он переведёт деньги и отметит выплату.'));
     job.then(() => setSum('')).catch((e) => onMessage(e.message || 'Не получилось. Попробуйте позже.')).finally(() => setBusy(false));
   };
   return (
