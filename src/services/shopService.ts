@@ -27,6 +27,8 @@ export interface ShopOrder {
   id: string;
   number: string;
   customer: string;
+  /** Never shown: only tells one customer from another. */
+  customerId: string;
   items: string;
   totalSom: number;
   readyMin: number;
@@ -81,7 +83,7 @@ export const watchShopOrders = (uid: string, onValue: (orders: ShopOrder[]) => v
         snap.docs
           .map((d) => {
             const x: any = d.data({ serverTimestamps: 'estimate' });
-            return { id: d.id, number: x.number || '', customer: x.passengerName || '', items: x.items || '', totalSom: x.totalSom || 0, readyMin: x.readyMin || 0, reason: x.reason || '', status: x.status || 'new', createdAt: x.createdAt?.toMillis?.() || 0, cookingAt: x.cookingAt?.toMillis?.() || 0 };
+            return { id: d.id, number: x.number || '', customer: x.passengerName || '', customerId: x.passengerId || '', items: x.items || '', totalSom: x.totalSom || 0, readyMin: x.readyMin || 0, reason: x.reason || '', status: x.status || 'new', createdAt: x.createdAt?.toMillis?.() || 0, cookingAt: x.cookingAt?.toMillis?.() || 0 };
           })
           .sort((a, b) => b.createdAt - a.createdAt)
       ),

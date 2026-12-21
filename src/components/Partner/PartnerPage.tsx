@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { User, signOut } from 'firebase/auth';
 import { auth } from '../../firebase';
+import { ShopClients } from './ShopClients';
 import { btn, btnDark, btnRed, card, fmt, input, som } from '../Dispatcher/panelUi';
 import { MenuItem, Shop, ShopForm, ShopKind, ShopOrder, saveShop, setOrderStatus, takeFromStock, watchMyRating, watchMyShop, watchShopOrders } from '../../services/shopService';
 
@@ -32,7 +33,7 @@ export const PartnerPage: React.FC<Props> = ({ authUser, onGoogleLogin, onExit }
   const [shop, setShop] = useState<Shop | null | undefined>(undefined);
   const [form, setForm] = useState<ShopForm>(EMPTY);
   const [orders, setOrders] = useState<ShopOrder[]>([]);
-  const [tab, setTab] = useState<'orders' | 'menu' | 'data'>('orders');
+  const [tab, setTab] = useState<'orders' | 'menu' | 'clients' | 'data'>('orders');
   const [message, setMessage] = useState('');
   const [rating, setRating] = useState<[number, number]>([0, 0]);
   /** The order being rejected: its reason is chosen first. */
@@ -157,7 +158,7 @@ export const PartnerPage: React.FC<Props> = ({ authUser, onGoogleLogin, onExit }
             {form.active ? 'Открыто: принимаем заказы' : 'Закрыто: заказы не принимаем'}
           </button>
           <div className="flex gap-2">
-            {([['orders', 'Заказы'], ['menu', 'Меню'], ['data', 'Данные']] as const).map(([id, label]) => (
+            {([['orders', 'Заказы'], ['menu', 'Меню'], ['clients', 'Клиенты'], ['data', 'Данные']] as const).map(([id, label]) => (
               <button key={id} className={tab === id ? btnDark : btn} onClick={() => setTab(id)}>{label}</button>
             ))}
           </div>
@@ -213,6 +214,7 @@ export const PartnerPage: React.FC<Props> = ({ authUser, onGoogleLogin, onExit }
             </div>
           )}
 
+          {tab === 'clients' && <ShopClients orders={orders} />}
           {tab === 'data' && dataForm}
         </>
       )}
