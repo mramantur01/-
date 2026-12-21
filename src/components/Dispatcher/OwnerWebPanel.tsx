@@ -1315,14 +1315,14 @@ const DriversTab: React.FC<{ drivers: DriverRow[]; cfg: AppConfig; taxPeriods: T
       </div>
       {msg && <div className="p-3 rounded-xl bg-emerald-50 text-emerald-800 text-sm">{msg}</div>}
       {shown.length === 0 && <div className={`${card} text-sm text-neutral-500`}>Никого не нашлось.</div>}
-      <div className="grid md:grid-cols-2 gap-3">
+      <div className="grid md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-2">
         {shown.map((d) => {
           const b = bal[d.uid];
           const car = cars.find((c) => c.id === d.uid);
           const limitHit = !cfg.prepaid && b && cfg.debtLimitSom > 0 && b.debtSom > cfg.debtLimitSom;
           return (
-            <div key={d.uid} className={card}>
-              <div className="flex justify-between gap-3">
+            <div key={d.uid} className={`${card} !p-3 !rounded-xl text-sm`}>
+              <div className="flex justify-between gap-2">
                 <div>
                   <div className="font-bold">{d.name || d.uid.slice(0, 8)}</div>
                   <div className={`text-xs font-semibold ${d.blocked ? 'text-red-700' : car ? 'text-emerald-700' : 'text-neutral-400'}`}>
@@ -1346,17 +1346,17 @@ const DriversTab: React.FC<{ drivers: DriverRow[]; cfg: AppConfig; taxPeriods: T
                 <div className="text-right">
                   <div className="text-xs text-neutral-500">{cfg.prepaid ? 'На счету' : 'Долг'}</div>
                   {cfg.prepaid
-                    ? <div className={`text-xl font-black ${b && b.debtSom >= 0 ? 'text-red-700' : 'text-emerald-700'}`}>{b ? som(0 - b.debtSom) : '…'}</div>
-                    : <div className={`text-xl font-black ${b && b.debtSom > 0 ? 'text-red-700' : 'text-emerald-700'}`}>{b ? (b.debtSom > 0 ? som(b.debtSom) : 'нет') : '…'}</div>}
+                    ? <div className={`text-base font-black ${b && b.debtSom >= 0 ? 'text-red-700' : 'text-emerald-700'}`}>{b ? som(0 - b.debtSom) : '…'}</div>
+                    : <div className={`text-base font-black ${b && b.debtSom > 0 ? 'text-red-700' : 'text-emerald-700'}`}>{b ? (b.debtSom > 0 ? som(b.debtSom) : 'нет') : '…'}</div>}
                   {cfg.prepaid && b && b.debtSom >= 0 && <div className="text-xs text-red-700">пусто — заказы не приходят</div>}
                   {limitHit && <div className="text-xs text-red-700">выше лимита — на линию нельзя</div>}
                 </div>
               </div>
               {parks.length > 0 && (
-                <label className="flex items-center gap-2 mt-2 text-xs text-neutral-500">
+                <label className="flex items-center gap-2 mt-1.5 text-xs text-neutral-500">
                   Таксопарк
                   <select
-                    className={`${input} !py-1`}
+                    className={`${input} !py-0.5 !text-xs`}
                     value={d.parkId}
                     disabled={!b}
                     onChange={(e) => {
@@ -1372,7 +1372,7 @@ const DriversTab: React.FC<{ drivers: DriverRow[]; cfg: AppConfig; taxPeriods: T
                   </select>
                 </label>
               )}
-              <div className="flex flex-wrap gap-2 mt-3">
+              <div className="flex flex-wrap gap-1.5 mt-2 [&_button]:!py-1 [&_button]:!px-2.5 [&_button]:!text-xs [&_a]:!py-1 [&_a]:!px-2.5 [&_a]:!text-xs">
                 {cfg.prepaid
                   ? <button className={btnDark} onClick={() => { setPay(d); setAmount(''); }}>Пополнить</button>
                   : b && b.debtSom > 0 && <button className={btnDark} onClick={() => { setPay(d); setAmount(String(b.debtSom)); }}>Принять оплату</button>}
