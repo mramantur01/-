@@ -29,7 +29,7 @@ export function bankProblem(b: BankDetails): string {
   return '';
 }
 
-const bankFields = (b: BankDetails): BankDetails => ({
+export const bankFields = (b: BankDetails): BankDetails => ({
   kind: b.kind,
   holder: b.holder.trim().slice(0, 120),
   inn: b.inn.slice(0, 14),
@@ -39,7 +39,7 @@ const bankFields = (b: BankDetails): BankDetails => ({
   phone: b.phone.trim().slice(0, 16)
 });
 
-const bankFrom = (x: any): BankDetails => ({
+export const bankFrom = (x: any): BankDetails => ({
   kind: x?.kind === 'phone' ? 'phone' : 'account',
   holder: x?.holder || '',
   inn: x?.inn || '',

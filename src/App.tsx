@@ -5,7 +5,7 @@ import { OwnerWebPanel } from './components/Dispatcher/OwnerWebPanel';
 import { DriversLanding } from './components/DriverMode/DriversLanding';
 import { OfflineIndicator } from './components/PWA/PWAInstallButton';
 import { HomePage } from './components/Home/HomePage';
-import { PartnerPage } from './components/Partner/PartnerPage';
+import { ShopJoinPage } from './components/Partner/ShopJoinPage';
 import { ParkJoinPage } from './components/Partner/ParkJoinPage';
 
 type Page = 'home' | 'drivers' | 'owner' | 'partner' | 'park-join';
@@ -44,7 +44,7 @@ export default function App() {
           {page === 'drivers' ? (
             <DriversLanding onExit={home} />
           ) : page === 'partner' ? (
-            <PartnerPage authUser={authUser} onGoogleLogin={login} onExit={home} />
+            <ShopJoinPage authUser={authUser} onGoogleLogin={login} onExit={home} />
           ) : page === 'park-join' ? (
             <ParkJoinPage authUser={authUser} onGoogleLogin={login} onExit={home} onCabinet={() => setPage('owner')} />
           ) : (
