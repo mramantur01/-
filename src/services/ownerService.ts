@@ -841,10 +841,22 @@ export interface SosAlert {
   city: string;
   driverName: string;
   carInfo: string;
+  reason?: string;
+  note?: string;
   resolved: boolean;
   createdAt: number;
   resolvedAt: number;
 }
+
+const HELP_REASONS: Record<string, string> = {
+  conflict: 'Конфликт с пассажиром', crash: 'Попал в ДТП', stuck: 'Застрял на дороге', breakdown: 'Поломка, не едет',
+  battery: 'Сел аккумулятор, нужен прикурить', tire: 'Прокол колеса', fuel: 'Кончился бензин', threat: 'Угрожают или нападают',
+  health: 'Мне плохо, нужна помощь', passenger_unwell: 'Пассажир без сознания или пьяный', no_pay: 'Пассажир не платит', other: 'Другое'
+};
+/** Why the driver called for help; empty for an ordinary SOS. */
+export const sosReason = (a: { reason?: string; note?: string }) => (a.reason ? `${HELP_REASONS[a.reason] || 'Другое'}${a.note ? `: ${a.note}` : ''}` : '');
+/** Danger to the person: shown red. */
+export const sosUrgent = (a: { reason?: string }) => ['threat', 'health', 'crash', 'conflict'].includes(a.reason || '');
 
 export function watchSos(onData: (a: SosAlert[]) => void, onError: (e: Error) => void) {
   const q = query(collection(db, 'sos_alerts'), orderBy('createdAt', 'desc'), limit(100));
@@ -853,7 +865,7 @@ export function watchSos(onData: (a: SosAlert[]) => void, onError: (e: Error) =>
     (s) =>
       onData(
         withDemo(
-          s.docs.map((d) => {
+          s.docs.map((d): SosAlert => {
             const x = d.data();
             return {
               id: d.id,
@@ -865,6 +877,8 @@ export function watchSos(onData: (a: SosAlert[]) => void, onError: (e: Error) =>
               city: x.city || '',
               driverName: x.driverName || '',
               carInfo: x.carInfo || '',
+              reason: x.reason || '',
+              note: x.note || '',
               resolved: x.resolved === true,
               createdAt: ms(x.createdAt) || Date.now(),
               resolvedAt: ms(x.resolvedAt)

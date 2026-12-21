@@ -12,6 +12,8 @@ import {
   DocDate,
   DriverRow,
   SosAlert,
+  sosReason,
+  sosUrgent,
   STALE_AFTER_MS,
   TaxPeriod,
   driverFromDoc,
@@ -394,7 +396,7 @@ export const ParkPanel: React.FC<{ parkId: string; onExit: () => void; asOwner?:
           ...all,
           [d.uid]: s.docs.map((x) => {
             const v = x.data();
-            return { id: x.id, userId: v.userId, tripId: v.tripId || '', lat: Number(v.lat) || 0, lng: Number(v.lng) || 0, address: v.address || '', city: v.city || '', driverName: v.driverName || '', carInfo: v.carInfo || '', resolved: v.resolved === true, createdAt: v.createdAt?.toMillis?.() || Date.now(), resolvedAt: v.resolvedAt?.toMillis?.() || 0 };
+            return { id: x.id, userId: v.userId, tripId: v.tripId || '', lat: Number(v.lat) || 0, lng: Number(v.lng) || 0, address: v.address || '', city: v.city || '', driverName: v.driverName || '', carInfo: v.carInfo || '', reason: v.reason || '', note: v.note || '', resolved: v.resolved === true, createdAt: v.createdAt?.toMillis?.() || Date.now(), resolvedAt: v.resolvedAt?.toMillis?.() || 0 };
           })
         }));
       }, onErr),
@@ -404,7 +406,7 @@ export const ParkPanel: React.FC<{ parkId: string; onExit: () => void; asOwner?:
           ...all,
           [`${d.uid}:p`]: s.docs.map((x) => {
             const v = x.data();
-            return { id: x.id, userId: v.userId, tripId: v.tripId || '', lat: Number(v.lat) || 0, lng: Number(v.lng) || 0, address: v.address || '', city: v.city || '', driverName: v.driverName || '', carInfo: v.carInfo || '', resolved: v.resolved === true, createdAt: v.createdAt?.toMillis?.() || Date.now(), resolvedAt: v.resolvedAt?.toMillis?.() || 0 };
+            return { id: x.id, userId: v.userId, tripId: v.tripId || '', lat: Number(v.lat) || 0, lng: Number(v.lng) || 0, address: v.address || '', city: v.city || '', driverName: v.driverName || '', carInfo: v.carInfo || '', reason: v.reason || '', note: v.note || '', resolved: v.resolved === true, createdAt: v.createdAt?.toMillis?.() || Date.now(), resolvedAt: v.resolvedAt?.toMillis?.() || 0 };
           })
         }));
       }, onErr)
@@ -600,6 +602,7 @@ export const ParkPanel: React.FC<{ parkId: string; onExit: () => void; asOwner?:
           {alarms.map((a) => (
             <div key={a.id} className={`rounded-2xl p-3 bg-white border-2 ${a.resolved ? 'border-neutral-200' : 'border-red-400'}`}>
               <div className={`font-black ${a.resolved ? 'text-neutral-500' : 'text-red-700'}`}>{a.resolved ? 'Разобран' : '🚨 Новый сигнал'} • {fmt(a.createdAt)}</div>
+              {sosReason(a) && <div className={`font-bold ${sosUrgent(a) ? 'text-red-700' : ''}`}>Причина: {sosReason(a)}</div>}
               <div className="text-sm">{nameOf(a.userId)?.name || (a.driverName ? `Пассажир едет с водителем ${a.driverName}` : 'Пассажир')} • {a.address}</div>
               <div className="flex flex-wrap gap-2 mt-2">
                 {nameOf(a.userId)?.payPhone && <a className={btnRed} href={telHref(nameOf(a.userId)!.payPhone)}>Позвонить водителю</a>}

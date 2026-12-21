@@ -28,6 +28,8 @@ import {
   setTaxiLicense,
   SupportTicket,
   SosAlert,
+  sosReason,
+  sosUrgent,
   watchSos,
   Announcement,
   watchNews,
@@ -1970,6 +1972,7 @@ const SosCard: React.FC<{ alert: SosAlert; staffUid: string }> = ({ alert: a, st
         <div className={`font-black ${a.resolved ? 'text-neutral-500' : 'text-red-700'}`}>
           {a.resolved ? `Разобран ${fmt(a.resolvedAt)}` : '🚨 Новый сигнал'} • {ago(a.createdAt)}
         </div>
+        {sosReason(a) && <div className={`font-black ${sosUrgent(a) ? 'text-red-700' : ''}`}>Причина: {sosReason(a)}</div>}
         <div className="text-lg font-bold">{who.name || 'Имя не указано'}</div>
         <div className="text-sm">{a.address}{a.city ? `, ${a.city}` : ''}</div>
         <div className="text-sm text-neutral-500">
