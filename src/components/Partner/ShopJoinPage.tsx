@@ -3,7 +3,7 @@ import { User, createUserWithEmailAndPassword, sendEmailVerification, signInWith
 import { auth } from '../../firebase';
 import { BankDetails, NO_BANK, bankProblem, shrinkPhoto } from '../../services/parkJoinService';
 import { ShopApplication, ShopDocKind, addShopContract, fetchMyShopApplication, shopDocs, submitShopApplication } from '../../services/shopJoinService';
-import { ShopKind, watchMyShop } from '../../services/shopService';
+import { ShopKind, ShopRole, fetchMyShopRole, watchMyShop } from '../../services/shopService';
 import { btn, btnDark, card, Chips, input } from '../Dispatcher/panelUi';
 import { BankFields } from './BankFields';
 import { PartnerPage } from './PartnerPage';
@@ -78,6 +78,8 @@ export const ShopJoinPage: React.FC<{ authUser: User | null; onGoogleLogin: () =
   const uid = authUser && !authUser.isAnonymous ? authUser.uid : null;
   const [section, setSection] = useState<'join' | 'signin'>('join');
   const [hasShop, setHasShop] = useState<boolean | undefined>(undefined);
+  /** Set when this e-mail was let in as a cook or a cashier of a venue. */
+  const [asStaff, setAsStaff] = useState<{ shopId: string; role: ShopRole } | null | undefined>(undefined);
   const [mine, setMine] = useState<ShopApplication | null | undefined>(undefined);
   const [again, setAgain] = useState(false);
   const sending = useRef(false);
@@ -108,6 +110,11 @@ export const ShopJoinPage: React.FC<{ authUser: User | null; onGoogleLogin: () =
     return watchMyShop(uid, (s) => setHasShop(!!s), () => setHasShop(false));
   }, [uid]);
   useEffect(() => {
+    setAsStaff(undefined);
+    if (!uid) { setAsStaff(null); return; }
+    fetchMyShopRole(authUser?.emailVerified ? authUser.email : null).then(setAsStaff);
+  }, [uid, authUser?.email, authUser?.emailVerified]);
+  useEffect(() => {
     if (sending.current) return;
     if (!uid) { setMine(null); return; }
     fetchMyShopApplication(uid)
@@ -129,6 +136,8 @@ export const ShopJoinPage: React.FC<{ authUser: User | null; onGoogleLogin: () =
     </div>
   );
 
+  if (uid && asStaff === undefined) return <Shell onExit={onExit}>{tabs}<div className={card}>Проверяем…</div></Shell>;
+  if (uid && asStaff && !hasShop) return <PartnerPage authUser={authUser} onGoogleLogin={onGoogleLogin} onExit={onExit} venueId={asStaff.shopId} role={asStaff.role} />;
   // A venue that already has its page uses the cabinet; a refused application can be sent again.
   if (uid && hasShop && !(mine?.status === 'rejected' && again)) {
     return (

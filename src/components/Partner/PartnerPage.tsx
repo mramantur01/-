@@ -2,9 +2,11 @@ import React, { useEffect, useRef, useState } from 'react';
 import { User, signOut } from 'firebase/auth';
 import { auth } from '../../firebase';
 import { ShopClients } from './ShopClients';
+import { ShopReports } from './ShopReports';
+import { ShopStaffTab } from './ShopStaffTab';
 import { ShopOffers, ShopReviews } from './ShopOffers';
 import { btn, btnDark, btnRed, card, fmt, input, som } from '../Dispatcher/panelUi';
-import { MenuItem, Shop, ShopForm, ShopKind, ShopOrder, saveShop, setOrderStatus, takeFromStock, watchMyRating, watchMyShop, watchShopOrders } from '../../services/shopService';
+import { ShopRole, saveMenuOnly, MenuItem, Shop, ShopForm, ShopKind, ShopOrder, saveShop, setOrderStatus, takeFromStock, watchMyRating, watchMyShop, watchShopOrders } from '../../services/shopService';
 
 const KINDS: [ShopKind, string][] = [['Из кафе', 'Кафе или ресторан'], ['Продукты', 'Продуктовый магазин'], ['Аптека', 'Аптека']];
 const CITIES = ['Бишкек', 'Кант', 'Ош', 'Чолпон-Ата', 'Каракол', 'Джалал-Абад', 'Талас', 'Нарын', 'Баткен'];
@@ -31,14 +33,18 @@ const beep = () => {
   } catch { /* sound is optional */ }
 };
 
-interface Props { authUser: User | null; onGoogleLogin: () => void; onExit: () => void }
+/** venueId and role are set when the signed-in person is a cook or a cashier of somebody else's venue. */
+interface Props { authUser: User | null; onGoogleLogin: () => void; onExit: () => void; venueId?: string; role?: ShopRole }
 
-export const PartnerPage: React.FC<Props> = ({ authUser, onGoogleLogin, onExit }) => {
-  const uid = authUser && !authUser.isAnonymous ? authUser.uid : null;
+export const PartnerPage: React.FC<Props> = ({ authUser, onGoogleLogin, onExit, venueId, role }) => {
+  const signedIn = authUser && !authUser.isAnonymous ? authUser.uid : null;
+  /** The venue whose data this page shows: the person's own, or the one they work for. */
+  const uid = venueId || signedIn;
+  const staff = !!venueId;
   const [shop, setShop] = useState<Shop | null | undefined>(undefined);
   const [form, setForm] = useState<ShopForm>(EMPTY);
   const [orders, setOrders] = useState<ShopOrder[]>([]);
-  const [tab, setTab] = useState<'orders' | 'menu' | 'clients' | 'promos' | 'reviews' | 'data'>('orders');
+  const [tab, setTab] = useState<'orders' | 'menu' | 'clients' | 'reports' | 'promos' | 'reviews' | 'staff' | 'data'>('orders');
   const [message, setMessage] = useState('');
   const [rating, setRating] = useState<[number, number]>([0, 0]);
   /** The order being rejected: its reason is chosen first. */
@@ -91,7 +97,7 @@ export const PartnerPage: React.FC<Props> = ({ authUser, onGoogleLogin, onExit }
     if (next.phone.replace(/\D/g, '').length < 9) return setMessage('Напишите телефон');
     if (next.menu.some((m) => m.name.trim() && m.qty === undefined)) return setMessage('Укажите количество у каждой позиции меню');
     try {
-      await saveShop(uid, next, shop ?? null);
+      if (staff) await saveMenuOnly(uid, next.menu); else await saveShop(uid, next, shop ?? null);
       setMessage('Сохранено');
     } catch {
       setMessage('Не удалось сохранить. Проверьте интернет и попробуйте ещё раз.');
@@ -144,7 +150,7 @@ export const PartnerPage: React.FC<Props> = ({ authUser, onGoogleLogin, onExit }
     <div className="max-w-lg mx-auto space-y-3">
       <div className="flex items-center justify-between">
         <button className={btn} onClick={onExit}>← На главную</button>
-        {uid && <button className={btn} onClick={() => signOut(auth)}>Выйти</button>}
+        {signedIn && <button className={btn} onClick={() => signOut(auth)}>Выйти</button>}
       </div>
       <h1 className="text-xl font-black">{shop?.name || 'Кафе и магазинам'}</h1>
       {rating[1] > 0 && <p className="text-sm font-semibold">★ {rating[0].toFixed(1)} · оценок: {rating[1]}</p>}
@@ -161,11 +167,11 @@ export const PartnerPage: React.FC<Props> = ({ authUser, onGoogleLogin, onExit }
       ) : (
         <>
           {!shop.approved && <p className="rounded-2xl bg-amber-50 border border-amber-200 text-sm text-amber-900 p-3">Заявка на проверке. Клиенты увидят заведение после одобрения. Меню можно заполнять уже сейчас.</p>}
-          <button className={form.active ? btnDark : btnRed} onClick={() => { const next = { ...form, active: !form.active }; setForm(next); save(next); }}>
+          {!staff && <button className={form.active ? btnDark : btnRed} onClick={() => { const next = { ...form, active: !form.active }; setForm(next); save(next); }}>
             {form.active ? 'Открыто: принимаем заказы' : 'Закрыто: заказы не принимаем'}
-          </button>
+          </button>}
           <div className="flex flex-wrap gap-2">
-            {([['orders', 'Заказы'], ['menu', 'Меню'], ['clients', 'Клиенты'], ['promos', 'Акции'], ['reviews', 'Отзывы'], ['data', 'Данные']] as const).map(([id, label]) => (
+            {([['orders', 'Заказы'], ['menu', 'Меню'], ['clients', 'Клиенты'], ['reports', 'Отчёты'], ['promos', 'Акции'], ['reviews', 'Отзывы'], ['staff', 'Сотрудники'], ['data', 'Данные']] as const).filter(([id]) => !role || (role === 'cook' ? ['orders', 'menu'] : ['orders', 'clients', 'reports', 'reviews']).includes(id)).map(([id, label]) => (
               <button key={id} className={tab === id ? btnDark : btn} onClick={() => setTab(id)}>{label}</button>
             ))}
           </div>
@@ -237,6 +243,9 @@ export const PartnerPage: React.FC<Props> = ({ authUser, onGoogleLogin, onExit }
                   <input className={`${input} flex-1 min-w-0`} placeholder="Блюдо или товар" maxLength={40} value={m.name} onChange={(e) => setItem(i, { name: e.target.value })} />
                   <input className={`${input} !w-20 shrink-0`} placeholder="сом" inputMode="numeric" value={m.price || ''} onChange={(e) => setItem(i, { price: Number(e.target.value.replace(/\D/g, '').slice(0, 6)) })} />
                   <input className={`${input} !w-16 shrink-0 ${m.qty === 0 ? '!border-red-400' : ''}`} placeholder="кол-во" aria-label="Количество" inputMode="numeric" value={m.qty ?? ''} onChange={(e) => { const v = e.target.value.replace(/\D/g, '').slice(0, 4); setItem(i, { qty: v === '' ? undefined : Number(v) }); }} />
+                  {m.name.trim() && (m.qty === 0
+                    ? <button className={btn} onClick={() => { const next = { ...form, menu: form.menu.map((x, n) => (n === i ? { ...x, qty: x.was || 10, was: undefined } : x)) }; setForm(next); save(next); }}>Вернуть</button>
+                    : <button className={btn} onClick={() => { const next = { ...form, menu: form.menu.map((x, n) => (n === i ? { ...x, was: x.qty, qty: 0 } : x)) }; setForm(next); save(next); }}>Закончилось</button>)}
                   <button className={btnRed} aria-label="Удалить" onClick={() => set({ menu: form.menu.filter((_, n) => n !== i) })}>✕</button>
                 </div>
               ))}
@@ -246,6 +255,8 @@ export const PartnerPage: React.FC<Props> = ({ authUser, onGoogleLogin, onExit }
           )}
 
           {tab === 'clients' && <ShopClients orders={orders} />}
+          {tab === 'reports' && <ShopReports orders={orders} />}
+          {tab === 'staff' && !staff && uid && <ShopStaffTab shopId={uid} />}
           {tab === 'promos' && <ShopOffers form={form} onChange={set} onSave={() => save()} saved={message} />}
           {tab === 'reviews' && uid && <ShopReviews uid={uid} />}
           {tab === 'data' && dataForm}
