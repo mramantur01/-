@@ -397,6 +397,16 @@ export const ParkPanel: React.FC<{ parkId: string; onExit: () => void; asOwner?:
             return { id: x.id, userId: v.userId, tripId: v.tripId || '', lat: Number(v.lat) || 0, lng: Number(v.lng) || 0, address: v.address || '', city: v.city || '', driverName: v.driverName || '', carInfo: v.carInfo || '', resolved: v.resolved === true, createdAt: v.createdAt?.toMillis?.() || Date.now(), resolvedAt: v.resolvedAt?.toMillis?.() || 0 };
           })
         }));
+      }, onErr),
+      // A passenger pressed SOS during a ride with this driver: the park hears about it first.
+      sosOn && onSnapshot(query(collection(db, 'sos_alerts'), where('driverId', '==', d.uid), limit(20)), (s) => {
+        setSos((all) => ({
+          ...all,
+          [`${d.uid}:p`]: s.docs.map((x) => {
+            const v = x.data();
+            return { id: x.id, userId: v.userId, tripId: v.tripId || '', lat: Number(v.lat) || 0, lng: Number(v.lng) || 0, address: v.address || '', city: v.city || '', driverName: v.driverName || '', carInfo: v.carInfo || '', resolved: v.resolved === true, createdAt: v.createdAt?.toMillis?.() || Date.now(), resolvedAt: v.resolvedAt?.toMillis?.() || 0 };
+          })
+        }));
       }, onErr)
     ]);
     return () => us.forEach((u) => u && u());
@@ -408,7 +418,7 @@ export const ParkPanel: React.FC<{ parkId: string; onExit: () => void; asOwner?:
   const allRides = drivers.flatMap((d) => rides[d.uid] || []);
   const active = allRides.filter((r) => ACTIVE.includes(r.status));
   const today = allRides.filter((r) => r.status === 'COMPLETED' && r.createdAt >= todayStart());
-  const alarms = drivers.flatMap((d) => sos[d.uid] || []).sort((a, b) => b.createdAt - a.createdAt);
+  const alarms = drivers.flatMap((d) => [...(sos[d.uid] || []), ...(sos[`${d.uid}:p`] || [])]).sort((a, b) => b.createdAt - a.createdAt);
   const waitingSos = alarms.filter((a) => !a.resolved).length;
   const earned = money.carriedSom + earnedBy(drivers, bal, parkId);
   const debt = drivers.reduce((n, d) => n + Math.max(0, bal[d.uid]?.debtSom || 0), 0);
@@ -467,6 +477,11 @@ export const ParkPanel: React.FC<{ parkId: string; onExit: () => void; asOwner?:
       </div>
       {demo && <div className="p-3 rounded-xl bg-amber-100 text-amber-900 text-sm"><b>Это пример парка.</b> Имена и суммы ненастоящие.</div>}
       {error && <div className="p-3 rounded-xl bg-amber-50 text-amber-800 text-sm">Часть данных не загрузилась: {error}</div>}
+      {waitingSos > 0 && current !== 'sos' && (
+        <button className="w-full p-3 rounded-2xl bg-red-600 text-white font-black text-left" onClick={() => setTab('sos')}>
+          🚨 Тревожный сигнал SOS: {waitingSos}. Открыть →
+        </button>
+      )}
       <nav className="flex flex-wrap gap-1 bg-teal-700 rounded-2xl p-2">
         {tabs.map(([id, label, count]) => (
           <button key={id} onClick={() => setTab(id)} className={`px-4 py-2 rounded-xl text-sm font-semibold whitespace-nowrap ${current === id ? 'bg-white text-teal-800' : 'text-white hover:bg-teal-600'}`}>
@@ -585,9 +600,13 @@ export const ParkPanel: React.FC<{ parkId: string; onExit: () => void; asOwner?:
           {alarms.map((a) => (
             <div key={a.id} className={`rounded-2xl p-3 bg-white border-2 ${a.resolved ? 'border-neutral-200' : 'border-red-400'}`}>
               <div className={`font-black ${a.resolved ? 'text-neutral-500' : 'text-red-700'}`}>{a.resolved ? 'Разобран' : '🚨 Новый сигнал'} • {fmt(a.createdAt)}</div>
-              <div className="text-sm">{nameOf(a.userId)?.name} • {a.address}</div>
-              <div className="flex gap-2 mt-2">
+              <div className="text-sm">{nameOf(a.userId)?.name || (a.driverName ? `Пассажир едет с водителем ${a.driverName}` : 'Пассажир')} • {a.address}</div>
+              <div className="flex flex-wrap gap-2 mt-2">
                 {nameOf(a.userId)?.payPhone && <a className={btnRed} href={telHref(nameOf(a.userId)!.payPhone)}>Позвонить водителю</a>}
+                <a className={btn} href="tel:112">112 единый</a>
+                <a className={btn} href="tel:102">102 милиция (полиция)</a>
+                <a className={btn} href="tel:103">103 скорая</a>
+                <a className={btn} href="tel:101">101 пожарные</a>
                 <a className={btn} href={`https://www.openstreetmap.org/?mlat=${a.lat}&mlon=${a.lng}#map=17/${a.lat}/${a.lng}`} target="_blank" rel="noreferrer">Открыть место</a>
               </div>
             </div>

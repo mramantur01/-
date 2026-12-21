@@ -1978,7 +1978,10 @@ const SosCard: React.FC<{ alert: SosAlert; staffUid: string }> = ({ alert: a, st
         <div className="flex flex-wrap gap-2">
           {who.phone && <a className={btnRed} href={telHref(who.phone)}>Позвонить нажавшему</a>}
           {who.driverPhone && <a className={btn} href={telHref(who.driverPhone)}>Позвонить водителю</a>}
-          <a className={btn} href="tel:112">Набрать 112</a>
+          <a className={btn} href="tel:112">112 единый</a>
+          <a className={btn} href="tel:102">102 милиция (полиция)</a>
+          <a className={btn} href="tel:103">103 скорая</a>
+          <a className={btn} href="tel:101">101 пожарные</a>
           <a className={btn} href={`https://www.openstreetmap.org/?mlat=${a.lat}&mlon=${a.lng}#map=17/${a.lat}/${a.lng}`} target="_blank" rel="noreferrer">Открыть место</a>
           {!a.resolved && (
             <button
