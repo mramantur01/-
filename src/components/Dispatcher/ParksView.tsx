@@ -95,6 +95,9 @@ export const ParksTab: React.FC<{
 }> = ({ parks, drivers, cfg, taxPeriods, onView }) => {
   const [edit, setEdit] = useState<Park | 'new' | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+  /** Parks shown open; the others are small tiles, two in a row. */
+  const [opened, setOpened] = useState<string[]>([]);
+  const toggle = (id: string) => setOpened((o) => (o.includes(id) ? o.filter((x) => x !== id) : [...o, id]));
   const bal = useBalances(drivers.filter((d) => d.parkId), cfg, taxPeriods, 'rides');
   // The park sees orders only through copies: fill in any the driver apps have not written.
   const parkUids = drivers.filter((d) => d.parkId).map((d) => d.uid).join();
@@ -110,9 +113,19 @@ export const ParksTab: React.FC<{
       {msg && <div className="p-3 rounded-xl bg-emerald-50 text-emerald-800 text-sm">{msg}</div>}
       {edit && <ParkForm key={edit === 'new' ? 'new' : edit.id} park={edit === 'new' ? null : edit} onClose={() => setEdit(null)} onDone={(t) => { setEdit(null); setMsg(t); }} />}
       {parks.length === 0 && <div className={`${card} text-sm text-neutral-500`}>Таксопарков пока нет.</div>}
-      {parks.map((p) => (
-        <ParkRow key={p.id} park={p} drivers={drivers} bal={bal} onEdit={() => { setEdit(p); setMsg(null); }} onView={() => onView(p.id)} onMessage={setMsg} />
-      ))}
+      {parks.length > 1 && (
+        <div className="flex gap-2 text-sm">
+          <button className={`${btn} !py-1`} onClick={() => setOpened(parks.map((p) => p.id))}>Развернуть все</button>
+          <button className={`${btn} !py-1`} onClick={() => setOpened([])}>Свернуть все</button>
+        </div>
+      )}
+      <div className="grid md:grid-cols-2 gap-3 items-start">
+        {parks.map((p) => (
+          <div key={p.id} className={opened.includes(p.id) ? 'md:col-span-2' : ''}>
+            <ParkRow park={p} drivers={drivers} bal={bal} open={opened.includes(p.id)} onToggle={() => toggle(p.id)} onEdit={() => { setEdit(p); setMsg(null); }} onView={() => onView(p.id)} onMessage={setMsg} />
+          </div>
+        ))}
+      </div>
     </div>
   );
 };
@@ -121,10 +134,12 @@ const ParkRow: React.FC<{
   park: Park;
   drivers: DriverRow[];
   bal: Record<string, DriverBalance>;
+  open: boolean;
+  onToggle: () => void;
   onEdit: () => void;
   onView: () => void;
   onMessage: (m: string) => void;
-}> = ({ park, drivers, bal, onEdit, onView, onMessage }) => {
+}> = ({ park, drivers, bal, open, onToggle, onEdit, onView, onMessage }) => {
   const [rates, setRates] = useState<ParkRate[]>([]);
   const [money, setMoney] = useState<ParkBalance>({ paidSom: 0, carriedSom: 0 });
   useEffect(() => watchRates(park.id, setRates), [park.id]);
@@ -138,11 +153,25 @@ const ParkRow: React.FC<{
     if (!typed || !(amount > 0)) return;
     addParkPayment(park.id, amount).then(() => onMessage(`Выплата ${som(amount)} записана`)).catch((e) => onMessage(e.message));
   };
+  const asked = drivers.filter((d) => d.parkId === park.id && d.leaveAsked).length;
+  if (!open) {
+    return (
+      <button type="button" aria-expanded={false} onClick={onToggle} className={`${card} w-full text-left space-y-1 hover:border-teal-500`}>
+        <div className="flex justify-between gap-2">
+          <span className="font-black">{park.name} {!park.active && <span className="text-xs text-red-700">отключён</span>}</span>
+          <span className="text-neutral-400" aria-hidden>▾</span>
+        </div>
+        <div className="text-xs text-neutral-500">водителей: {count} • берёт {currentPercent(rates)}% из {park.maxPercent}%</div>
+        <div className="text-sm">Осталось отдать: <b className={owed > 0 ? 'text-red-700' : ''}>{som(owed)}</b></div>
+        {asked > 0 && <div className="text-xs rounded-lg bg-amber-50 text-amber-900 px-2 py-1">Просят убрать водителей: {asked}</div>}
+      </button>
+    );
+  }
   return (
     <div className={`${card} space-y-2`}>
       <div className="flex flex-wrap justify-between gap-2">
         <div>
-          <div className="font-black">{park.name} {!park.active && <span className="text-xs text-red-700">отключён</span>}</div>
+          <button type="button" aria-expanded onClick={onToggle} className="font-black text-left">{park.name} {!park.active && <span className="text-xs text-red-700">отключён</span>} <span className="text-neutral-400 text-sm">▴ свернуть</span></button>
           {!isDemoId(park.id) && <ParkUnanswered parkId={park.id} />}
           {!isDemoId(park.id) && <ParkRequisites parkId={park.id} />}
           {!isDemoId(park.id) && <ParkPayoutQueue parkId={park.id} onMessage={onMessage} />}
