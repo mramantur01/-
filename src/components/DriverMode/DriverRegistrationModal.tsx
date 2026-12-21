@@ -37,6 +37,13 @@ export const DriverRegistrationModal: React.FC<DriverRegistrationModalProps> = (
       setErrorMsg('Заполните обязательные поля: ФИО, телефон и госномер');
       return;
     }
+    // Only Kyrgyz numbers (+996) can register.
+    const digits = phone.replace(/\D/g, '');
+    const national = digits.length === 12 && digits.startsWith('996') ? digits.slice(3) : digits.length === 10 && digits.startsWith('0') ? digits.slice(1) : digits.length === 9 ? digits : '';
+    if (national.length !== 9 || !'2579'.includes(national[0])) {
+      setErrorMsg('Регистрация только с номером Кыргызстана: +996 555 123 456');
+      return;
+    }
     setErrorMsg('');
 
     const newDriver: DriverProfile = {
