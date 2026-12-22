@@ -730,7 +730,7 @@ const Candidates: React.FC<{ parkId: string; drivers: DriverRow[] }> = ({ parkId
     <div className={`${card} space-y-3`}>
       <div className="font-bold">Зарегистрировать водителя</div>
       <div className="text-sm text-neutral-600">
-        1. Заполните данные. 2. Водитель ставит приложение «KG Водитель», указывает этот номер и проходит фотоконтроль.
+        1. Заполните данные. 2. Водитель ставит приложение «KG Driver», указывает этот номер и проходит фотоконтроль.
         3. Владелец проверяет документы и одобряет, и водитель появится у вас.
       </div>
       <form className="space-y-2" onSubmit={add}>
