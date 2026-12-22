@@ -94,12 +94,9 @@ export const HomePage: React.FC<{ onDrivers: () => void; onOwner: () => void; on
             </a>
           </>
         ) : (
-          <>
-            <a href="/download.html" className="block rounded-2xl bg-black text-white text-center font-bold py-3.5">{t.cta}</a>
-            <p className="rounded-2xl bg-neutral-100 text-sm text-neutral-600 px-4 py-3">
-              {t.soon} <button onClick={onSupport} className="underline font-semibold">{t.support}</button>
-            </p>
-          </>
+          <p className="rounded-2xl bg-neutral-100 text-sm text-neutral-600 px-4 py-3">
+            {t.soon} <button onClick={onSupport} className="underline font-semibold">{t.support}</button>
+          </p>
         )}
       </div>
 
