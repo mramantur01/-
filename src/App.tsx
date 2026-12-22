@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, User } from 'firebase/auth';
 import { auth, googleProvider } from './firebase';
 import { OwnerWebPanel } from './components/Dispatcher/OwnerWebPanel';
@@ -34,9 +34,12 @@ export default function App() {
     }
   };
   const home = () => setPage('home');
+  // A new page opens from its top, not where the previous one was scrolled to.
+  const scroller = useRef<HTMLDivElement>(null);
+  useEffect(() => { scroller.current?.scrollTo(0, 0); }, [page]);
 
   return (
-    <div className="h-[100dvh] overflow-y-auto uber-scroll bg-[#f6f6f6] text-black">
+    <div ref={scroller} className="h-[100dvh] overflow-y-auto uber-scroll bg-[#f6f6f6] text-black">
       {page === 'home' ? (
         <HomePage onDrivers={() => setPage('drivers')} onOwner={() => setPage('owner')} onPartner={() => setPage('partner')} onPark={() => setPage('park-join')} onSupport={() => setPage('support')} />
       ) : (
