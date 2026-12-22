@@ -12,7 +12,7 @@ const TEXT = {
     soon: 'Телефон диспетчера скоро появится. Пока заказывайте в приложении.',
     passenger: 'Приложение пассажира', driver: 'Приложение водителя', download: 'Скачать',
     prices: 'Цены и тарифы', from: 'от 90 сом', join: 'Водителям: как подключиться',
-    partner: 'Кафе и магазинам: подключиться', staff: 'Вход для диспетчера и владельца', who: 'Кто вы?', pas: 'Пассажир', pasSub: 'Скачать приложение', drv: 'Водитель', drvSub: 'Зарабатывать на своей машине', park: 'Таксопарк', parkSub: 'Регистрация и вход', shop: 'Кафе и магазин', shopSub: 'Регистрация и вход', privacy: 'Конфиденциальность', offer: 'Оферта', rules: 'Правила'
+    partner: 'Кафе и магазинам: подключиться', staff: 'Вход для диспетчера и владельца', who: 'Кто вы?', pas: 'Пассажир', pasSub: 'Скачать приложение', drv: 'Водитель', drvSub: 'Зарабатывать на своей машине', park: 'Таксопарк', parkSub: 'Регистрация и вход', shop: 'Кафе и магазин', shopSub: 'Регистрация и вход', support: 'Жалобы и предложения', privacy: 'Конфиденциальность', offer: 'Оферта', rules: 'Правила'
   },
   KG: {
     title: 'Кыргызстан боюнча такси', cities: 'Бишкек, Ош, Кант жана башка шаарлар',
@@ -20,7 +20,7 @@ const TEXT = {
     soon: 'Диспетчердин телефону жакында чыгат. Азырынча тиркемеден буйрутма бериңиз.',
     passenger: 'Жүргүнчүнүн тиркемеси', driver: 'Айдоочунун тиркемеси', download: 'Жүктөө',
     prices: 'Баалар жана тарифтер', from: '90 сомдон', join: 'Айдоочуларга: кантип кошулуу керек',
-    partner: 'Кафе жана дүкөндөргө: кошулуу', staff: 'Диспетчер жана ээси үчүн кирүү', who: 'Сиз кимсиз?', pas: 'Жүргүнчү', pasSub: 'Тиркемени жүктөө', drv: 'Айдоочу', drvSub: 'Өз унааңыз менен акча табуу', park: 'Таксопарк', parkSub: 'Катталуу жана кирүү', shop: 'Кафе жана дүкөн', shopSub: 'Буйрутма кабыл алуу', privacy: 'Купуялуулук', offer: 'Оферта', rules: 'Эрежелер'
+    partner: 'Кафе жана дүкөндөргө: кошулуу', staff: 'Диспетчер жана ээси үчүн кирүү', who: 'Сиз кимсиз?', pas: 'Жүргүнчү', pasSub: 'Тиркемени жүктөө', drv: 'Айдоочу', drvSub: 'Өз унааңыз менен акча табуу', park: 'Таксопарк', parkSub: 'Катталуу жана кирүү', shop: 'Кафе жана дүкөн', shopSub: 'Буйрутма кабыл алуу', support: 'Даттануу жана сунуштар', privacy: 'Купуялуулук', offer: 'Оферта', rules: 'Эрежелер'
   },
   EN: {
     title: 'Taxi across Kyrgyzstan', cities: 'Bishkek, Osh, Kant and other cities',
@@ -28,7 +28,7 @@ const TEXT = {
     soon: 'The dispatcher phone number is coming soon. For now, order in the app.',
     passenger: 'Passenger app', driver: 'Driver app', download: 'Download',
     prices: 'Prices and tariffs', from: 'from 90 som', join: 'Drivers: how to join',
-    partner: 'For cafes and shops: join', staff: 'Dispatcher and owner sign-in', who: 'Who are you?', pas: 'Passenger', pasSub: 'Download the app', drv: 'Driver', drvSub: 'Earn with your own car', park: 'Taxi park', parkSub: 'Register or sign in', shop: 'Cafe or shop', shopSub: 'Take orders', privacy: 'Privacy', offer: 'Offer', rules: 'Rules'
+    partner: 'For cafes and shops: join', staff: 'Dispatcher and owner sign-in', who: 'Who are you?', pas: 'Passenger', pasSub: 'Download the app', drv: 'Driver', drvSub: 'Earn with your own car', park: 'Taxi park', parkSub: 'Register or sign in', shop: 'Cafe or shop', shopSub: 'Take orders', support: 'Complaints and ideas', privacy: 'Privacy', offer: 'Offer', rules: 'Rules'
   }
 };
 
@@ -56,7 +56,7 @@ const Who: React.FC<{ icon: string; title: string; sub: string }> = ({ icon, tit
 
 const row = 'flex items-center justify-between gap-3 py-4 border-t border-neutral-200 text-left w-full';
 
-export const HomePage: React.FC<{ onDrivers: () => void; onOwner: () => void; onPartner: () => void; onPark: () => void }> = ({ onDrivers, onOwner, onPartner, onPark }) => {
+export const HomePage: React.FC<{ onDrivers: () => void; onOwner: () => void; onPartner: () => void; onPark: () => void; onSupport?: () => void }> = ({ onDrivers, onOwner, onPartner, onPark, onSupport }) => {
   const [lang, setLang] = useState<Lang>(storedLang);
   const t = TEXT[lang];
   const pick = (l: Lang) => {
@@ -109,7 +109,7 @@ export const HomePage: React.FC<{ onDrivers: () => void; onOwner: () => void; on
       <footer className="border-t border-neutral-200 pt-4 text-center space-y-3">
         <button onClick={onOwner} className="text-sm text-neutral-500 underline">{t.staff}</button>
         <div className="flex justify-center gap-4 text-xs text-neutral-400">
-          <a href="/privacy.html">{t.privacy}</a><a href="/offer.html">{t.offer}</a><a href="/rules.html">{t.rules}</a>
+          <button onClick={onSupport} className="underline">{t.support}</button><a href="/privacy.html">{t.privacy}</a><a href="/offer.html">{t.offer}</a><a href="/rules.html">{t.rules}</a>
         </div>
       </footer>
     </div>

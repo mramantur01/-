@@ -958,6 +958,12 @@ export interface SupportTicket {
   status: string;
   createdAt: number;
   resolvedAt: number;
+  /** Chosen on the site form: complaint, idea, lost, delete (empty from the app). */
+  topic: string;
+  /** "site" when written on the site's complaints form. */
+  source: string;
+  /** Phone or e-mail to answer, from the site form. */
+  contact: string;
 }
 
 export function watchTickets(onData: (t: SupportTicket[]) => void, onError: (e: Error) => void) {
@@ -978,7 +984,10 @@ export function watchTickets(onData: (t: SupportTicket[]) => void, onError: (e: 
             rideId: x.rideId || '',
             status: x.status || 'open',
             createdAt: ms(x.createdAt),
-            resolvedAt: ms(x.resolvedAt)
+            resolvedAt: ms(x.resolvedAt),
+            topic: x.topic || '',
+            source: x.source || '',
+            contact: x.contact || ''
           };
         }),
         demoTickets)

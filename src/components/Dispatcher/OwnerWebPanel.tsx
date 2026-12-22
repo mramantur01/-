@@ -1711,15 +1711,20 @@ const Field: React.FC<{ label: string; value: number; onChange: (v: number) => v
 );
 
 // ------------------------------------------------------------------ support
-type Topic = 'money' | 'lost' | 'complaint' | 'other';
+type Topic = 'money' | 'lost' | 'complaint' | 'idea' | 'delete' | 'other';
 const TOPICS: Record<Topic, { name: string; style: string; words?: RegExp }> = {
   money: { name: 'Оплата и долг', style: 'bg-amber-100 text-amber-900', words: /долг|комисс|оплат|перев|деньг|сдач|карыз|төл|акча/i },
   lost: { name: 'Забытые вещи', style: 'bg-sky-100 text-sky-900', words: /забыл|потерял|оставил|сумк|кошел|унутуп|жоготт/i },
   complaint: { name: 'Жалобы', style: 'bg-red-50 text-red-700', words: /груб|жалоб|хам|опозд|не приехал|опасн|курил|обман|даттан/i },
+  idea: { name: 'Предложения', style: 'bg-emerald-50 text-emerald-800' },
+  delete: { name: 'Удалить данные', style: 'bg-purple-50 text-purple-800' },
   other: { name: 'Другое', style: 'bg-neutral-100 text-neutral-700' }
 };
-/** The topic is guessed from the words of the message. */
-const topicOf = (t: SupportTicket): Topic => (['money', 'lost', 'complaint'] as Topic[]).find((k) => TOPICS[k].words!.test(t.text)) || 'other';
+/** The topic chosen on the site form; otherwise guessed from the words of the message. */
+const topicOf = (t: SupportTicket): Topic =>
+  (['complaint', 'idea', 'lost', 'delete'] as Topic[]).find((k) => k === t.topic) ||
+  (['money', 'lost', 'complaint'] as Topic[]).find((k) => TOPICS[k].words!.test(t.text)) || 'other';
+const emailOf = (t: SupportTicket) => (/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(t.contact.trim()) ? t.contact.trim() : '');
 
 const SupportTab: React.FC<{ tickets: SupportTicket[]; drivers: DriverRow[]; cfg: AppConfig; taxPeriods: TaxPeriod[] }> = ({ tickets, drivers, cfg, taxPeriods }) => {
   const [filter, setFilter] = useState<'all' | Topic | 'resolved'>('all');
@@ -1768,6 +1773,7 @@ const SupportTab: React.FC<{ tickets: SupportTicket[]; drivers: DriverRow[]; cfg
                 </div>
                 <div className="text-xs text-neutral-500 truncate">{t.text}</div>
                 <span className={`inline-block mt-1 px-2 py-0.5 rounded-full text-xs ${TOPICS[topicOf(t)].style}`}>{TOPICS[topicOf(t)].name}</span>
+                {t.source === 'site' && <span className="inline-block mt-1 ml-1 px-2 py-0.5 rounded-full text-xs bg-teal-50 text-teal-800">сайт</span>}
               </button>
             ))}
           </div>
@@ -1830,18 +1836,22 @@ const TicketView: React.FC<{
       <div className="flex flex-wrap justify-between gap-2">
         <div>
           <h3 className="text-xl font-black">{ticket.name || 'Без имени'}</h3>
-          <div className="text-sm text-neutral-500">{driver ? `Водитель • ${driver.car} ${driver.plate}` : 'Пассажир'} • {fmt(ticket.createdAt)}</div>
+          <div className="text-sm text-neutral-500">{ticket.source === 'site' ? 'С сайта' : driver ? `Водитель • ${driver.car} ${driver.plate}` : 'Пассажир'} • {fmt(ticket.createdAt)}</div>
+          {ticket.source === 'site' && ticket.contact && <div className="text-sm">Для ответа: <b>{ticket.contact}</b></div>}
         </div>
         {phone ? (
           <div className="flex gap-2 items-start">
             <a className={btn} href={telHref(phone)}>Позвонить</a>
             <a className={btn} href={waHref(phone)} target="_blank" rel="noreferrer">WhatsApp</a>
           </div>
+        ) : emailOf(ticket) ? (
+          <a className={btn} href={`mailto:${emailOf(ticket)}`}>Написать на почту</a>
         ) : (
           <span className="text-xs text-neutral-500">Номер телефона не указан</span>
         )}
       </div>
       <div className="rounded-xl bg-neutral-100 p-3 text-sm whitespace-pre-wrap">{ticket.text}</div>
+      {ticket.source === 'site' && <div className="text-xs text-amber-800 bg-amber-50 rounded-xl p-2">Человек писал с сайта: ответ в приложении он не увидит. Позвоните или напишите на почту, потом нажмите «Решено».</div>}
       {lines.map((l, i) => (
         <div key={i} className={`rounded-xl p-3 text-sm whitespace-pre-wrap ${l.fromSupport ? 'bg-teal-50 ml-8' : 'bg-neutral-100 mr-8'}`}>
           <div className="text-xs text-neutral-500 mb-1">{l.fromSupport ? 'Вы ответили' : 'Пользователь написал'} • {fmt(l.createdAt)}</div>
