@@ -7,28 +7,28 @@ type Lang = 'RU' | 'KG' | 'EN';
 
 const TEXT = {
   RU: {
-    title: 'Такси по Кыргызстану', cities: 'Бишкек, Ош, Кант и другие города',
+    title: 'Такси по Кыргызстану', cities: 'Бишкек, Ош и другие города Кыргызстана', services: 'Такси, межгород, еда и доставка', cta: 'Скачать KG Taxi',
     call: 'Вызвать такси по телефону', whatsapp: 'Написать в WhatsApp',
-    soon: 'Телефон диспетчера скоро появится. Пока заказывайте в приложении.',
+    soon: 'Заказывайте в приложении. Вопросы и жалобы пишите через форму на сайте.',
     passenger: 'Приложение пассажира', driver: 'Приложение водителя', download: 'Скачать',
     prices: 'Цены и тарифы', from: 'от 90 сом', join: 'Водителям: как подключиться',
-    partner: 'Кафе и магазинам: подключиться', staff: 'Вход для диспетчера и владельца', who: 'Кто вы?', pas: 'Пассажир', pasSub: 'Скачать приложение', drv: 'Водитель', drvSub: 'Зарабатывать на своей машине', park: 'Таксопарк', parkSub: 'Регистрация и вход', shop: 'Кафе и магазин', shopSub: 'Регистрация и вход', support: 'Жалобы и предложения', privacy: 'Конфиденциальность', offer: 'Оферта', rules: 'Правила'
+    partner: 'Кафе и магазинам: подключиться', staff: 'Вход для диспетчера и владельца', who: 'Кто вы?', pas: 'Пассажир', pasSub: 'Скачать приложение', drv: 'Водитель или курьер', drvSub: 'Зарабатывать с KG Driver', park: 'Таксопарк', parkSub: 'Регистрация и вход', shop: 'Кафе и магазин', shopSub: 'Регистрация и вход', support: 'Жалобы и предложения', privacy: 'Конфиденциальность', offer: 'Оферта', rules: 'Правила'
   },
   KG: {
-    title: 'Кыргызстан боюнча такси', cities: 'Бишкек, Ош, Кант жана башка шаарлар',
+    title: 'Кыргызстан боюнча такси', cities: 'Бишкек, Ош жана Кыргызстандын башка шаарлары', services: 'Такси, шаар аралык, тамак жана жеткирүү', cta: 'KG Taxi жүктөө',
     call: 'Телефон менен такси чакыруу', whatsapp: 'WhatsApp аркылуу жазуу',
-    soon: 'Диспетчердин телефону жакында чыгат. Азырынча тиркемеден буйрутма бериңиз.',
+    soon: 'Тиркемеден буйрутма бериңиз. Суроо жана даттанууларды сайттагы форма аркылуу жазыңыз.',
     passenger: 'Жүргүнчүнүн тиркемеси', driver: 'Айдоочунун тиркемеси', download: 'Жүктөө',
     prices: 'Баалар жана тарифтер', from: '90 сомдон', join: 'Айдоочуларга: кантип кошулуу керек',
-    partner: 'Кафе жана дүкөндөргө: кошулуу', staff: 'Диспетчер жана ээси үчүн кирүү', who: 'Сиз кимсиз?', pas: 'Жүргүнчү', pasSub: 'Тиркемени жүктөө', drv: 'Айдоочу', drvSub: 'Өз унааңыз менен акча табуу', park: 'Таксопарк', parkSub: 'Катталуу жана кирүү', shop: 'Кафе жана дүкөн', shopSub: 'Буйрутма кабыл алуу', support: 'Даттануу жана сунуштар', privacy: 'Купуялуулук', offer: 'Оферта', rules: 'Эрежелер'
+    partner: 'Кафе жана дүкөндөргө: кошулуу', staff: 'Диспетчер жана ээси үчүн кирүү', who: 'Сиз кимсиз?', pas: 'Жүргүнчү', pasSub: 'Тиркемени жүктөө', drv: 'Айдоочу же курьер', drvSub: 'KG Driver менен акча табуу', park: 'Таксопарк', parkSub: 'Катталуу жана кирүү', shop: 'Кафе жана дүкөн', shopSub: 'Буйрутма кабыл алуу', support: 'Даттануу жана сунуштар', privacy: 'Купуялуулук', offer: 'Оферта', rules: 'Эрежелер'
   },
   EN: {
-    title: 'Taxi across Kyrgyzstan', cities: 'Bishkek, Osh, Kant and other cities',
+    title: 'Taxi across Kyrgyzstan', cities: 'Bishkek, Osh and other cities of Kyrgyzstan', services: 'Taxi, intercity, food and delivery', cta: 'Download KG Taxi',
     call: 'Call a taxi by phone', whatsapp: 'Message on WhatsApp',
-    soon: 'The dispatcher phone number is coming soon. For now, order in the app.',
+    soon: 'Order in the app. Send questions and complaints through the form on the site.',
     passenger: 'Passenger app', driver: 'Driver app', download: 'Download',
     prices: 'Prices and tariffs', from: 'from 90 som', join: 'Drivers: how to join',
-    partner: 'For cafes and shops: join', staff: 'Dispatcher and owner sign-in', who: 'Who are you?', pas: 'Passenger', pasSub: 'Download the app', drv: 'Driver', drvSub: 'Earn with your own car', park: 'Taxi park', parkSub: 'Register or sign in', shop: 'Cafe or shop', shopSub: 'Take orders', support: 'Complaints and ideas', privacy: 'Privacy', offer: 'Offer', rules: 'Rules'
+    partner: 'For cafes and shops: join', staff: 'Dispatcher and owner sign-in', who: 'Who are you?', pas: 'Passenger', pasSub: 'Download the app', drv: 'Driver or courier', drvSub: 'Earn with KG Driver', park: 'Taxi park', parkSub: 'Register or sign in', shop: 'Cafe or shop', shopSub: 'Take orders', support: 'Complaints and ideas', privacy: 'Privacy', offer: 'Offer', rules: 'Rules'
   }
 };
 
@@ -80,7 +80,8 @@ export const HomePage: React.FC<{ onDrivers: () => void; onOwner: () => void; on
       </header>
 
       <h1 className="text-2xl font-black mt-8">{t.title}</h1>
-      <p className="text-neutral-500 mt-1">{t.cities}</p>
+      <p className="text-neutral-700 mt-1 font-semibold">{t.services}</p>
+      <p className="text-neutral-500">{t.cities}</p>
 
       <div className="mt-5 space-y-2.5">
         {digits ? (
@@ -93,7 +94,12 @@ export const HomePage: React.FC<{ onDrivers: () => void; onOwner: () => void; on
             </a>
           </>
         ) : (
-          <p className="rounded-2xl bg-neutral-100 text-sm text-neutral-600 px-4 py-3">{t.soon}</p>
+          <>
+            <a href="/download.html" className="block rounded-2xl bg-black text-white text-center font-bold py-3.5">{t.cta}</a>
+            <p className="rounded-2xl bg-neutral-100 text-sm text-neutral-600 px-4 py-3">
+              {t.soon} <button onClick={onSupport} className="underline font-semibold">{t.support}</button>
+            </p>
+          </>
         )}
       </div>
 

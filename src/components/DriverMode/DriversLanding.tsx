@@ -1,45 +1,64 @@
 import React from 'react';
 
-export const APK_URL = "/download.html";
+export const APK_URL = "/download.html?app=driver";
 
-const steps = [
-  ['Скачайте приложение', 'Установите KG Taxi на Android по кнопке ниже.'],
-  ['Войдите через Google', 'Выберите «Водитель» при регистрации.'],
-  ['Документы', 'Паспорт и права с двух сторон, селфи с паспортом, ОСАГО, справка о несудимости — только камерой.'],
-  ['Автомобиль', 'Выберите марку и модель — тариф подберётся сам. Сфотографируйте машину со всех сторон.'],
-  ['Проверка', 'Мы проверим заявку. После одобрения нажмите GO — и вы на линии.']
+const steps: [string, string][] = [
+  ['Скачайте KG Driver', 'Приложение для водителей и курьеров, Android 7 и новее. Кнопка ниже.'],
+  ['Выберите, кто вы', '«Водитель» или «Курьер», затем войдите в приложение.'],
+  ['Откроется карта', 'Смотреть можно сразу. Заказы откроются после полной регистрации: нажмите GO и заполните анкету.'],
+  ['Анкета', 'Всё снимается камерой телефона. Что нужно, смотрите ниже.'],
+  ['Проверка', 'Администрация проверит документы. После одобрения нажмите GO, и вы на линии.']
 ];
 
-const requirements = [
+const driverNeeds = [
+  'Имя, телефон +996, почта и ваше фото (его увидят пассажиры)',
+  'Паспорт и водительские права с двух сторон, селфи с паспортом',
+  'Машина: марка, модель, год, цвет, число мест и госномер',
+  'Техпаспорт и 7 фото машины: спереди, сзади, по бокам, салон и багажник'
+];
+const driverRules = [
   'Возраст от 21 года',
   'Стаж вождения от 3 лет',
-  'Действующее ОСАГО',
-  'Справка о несудимости',
-  'Фотоконтроль машины раз в 30 дней'
+  'Фотоконтроль машины раз в 30 дней',
+  'По желанию, чтобы заказы приходили раньше: ОСАГО, справка о несудимости, лицензия такси'
+];
+const courierNeeds = [
+  'Возраст от 18 лет',
+  'Имя, телефон +996, почта',
+  'Паспорт с двух сторон и селфи с паспортом',
+  'Способ доставки: пешком, велосипед, электромопед, мотоцикл или авто'
+];
+const courierReach: [string, string][] = [
+  ['Пешком', 'до кафе до 1,5 км, до клиента до 3 км'],
+  ['Велосипед', 'до 4 км и до 8 км'],
+  ['Электромопед', 'до 7 км и до 15 км'],
+  ['Мотоцикл', 'до 10 км и до 25 км'],
+  ['Авто', 'до 20 км и до 60 км']
 ];
 
-/** "Водителям": how to start driving with KG Taxi. Drivers work in the Android app. */
+const List: React.FC<{ items: string[] }> = ({ items }) => (
+  <ul className="text-sm space-y-1">{items.map((r) => <li key={r}>✓ {r}</li>)}</ul>
+);
+
+/** "Водителям и курьерам": how to start working with KG Taxi in the KG Driver app. */
 export const DriversLanding: React.FC<{ onExit: () => void }> = ({ onExit }) => (
   <div className="max-w-3xl mx-auto space-y-5">
     <div className="flex items-center justify-between gap-3 flex-wrap">
-      <h1 className="text-3xl font-black">Работа водителем в KG Taxi</h1>
+      <h1 className="text-3xl font-black">Работа водителем и курьером</h1>
       <button className="px-3 py-2 rounded-xl text-sm font-semibold border border-neutral-300 hover:bg-white" onClick={onExit}>
         ← На главную
       </button>
     </div>
     <div className="bg-black text-white rounded-3xl p-6">
-      <div className="text-lg font-bold">Зарабатывайте на своём авто</div>
+      <div className="text-lg font-bold">Зарабатывайте с KG Taxi</div>
       <p className="text-sm text-neutral-300 mt-1">
-        Заказы, навигатор, заработок по дням и неделям, предзаказы межгорода, режим «Домой» — всё в приложении водителя.
+        Водителям: такси, межгород и доставка. Курьерам: доставка еды и продуктов рядом с вами. Заказы, навигатор, заработок по дням и неделям, режим «Домой» в одном приложении KG Driver.
       </p>
-      <a
-        href={APK_URL}
-        className="inline-block mt-4 px-5 py-3 rounded-2xl bg-white text-black font-bold"
-      >
-        Скачать приложение для Android
+      <a href={APK_URL} className="inline-block mt-4 px-5 py-3 rounded-2xl bg-white text-black font-bold">
+        Скачать KG Driver для Android
       </a>
       <p className="text-xs text-neutral-400 mt-2">
-        Если телефон спросит — разрешите установку из этого источника. Скоро — в Google Play.
+        Если телефон спросит, разрешите установку из этого источника. Скоро в Google Play.
       </p>
     </div>
     <div className="bg-white rounded-2xl border border-neutral-200 p-5">
@@ -56,11 +75,28 @@ export const DriversLanding: React.FC<{ onExit: () => void }> = ({ onExit }) => 
         ))}
       </ol>
     </div>
-    <div className="bg-white rounded-2xl border border-neutral-200 p-5">
-      <div className="font-bold mb-2">Требования</div>
-      <ul className="text-sm space-y-1">
-        {requirements.map((r) => <li key={r}>✓ {r}</li>)}
-      </ul>
+    <div className="grid sm:grid-cols-2 gap-5">
+      <div className="bg-white rounded-2xl border border-neutral-200 p-5 space-y-3">
+        <div className="font-bold">🚕 Водитель</div>
+        <div className="text-xs text-neutral-500">Анкета</div>
+        <List items={driverNeeds} />
+        <div className="text-xs text-neutral-500">Требования</div>
+        <List items={driverRules} />
+      </div>
+      <div className="bg-white rounded-2xl border border-neutral-200 p-5 space-y-3">
+        <div className="font-bold">🛵 Курьер</div>
+        <div className="text-xs text-neutral-500">Анкета</div>
+        <List items={courierNeeds} />
+        <div className="text-xs text-neutral-500">Заказы приходят по силам: не дальше, чем удобно добраться</div>
+        <table className="text-sm w-full">
+          <tbody>
+            {courierReach.map(([k, v]) => (
+              <tr key={k} className="border-t border-neutral-100"><td className="py-1 pr-2 font-semibold">{k}</td><td className="py-1 text-neutral-600">{v}</td></tr>
+            ))}
+          </tbody>
+        </table>
+        <div className="text-xs text-neutral-500">Пешему курьеру не дают тяжёлые заказы. Если заказ долго никто не берёт, расстояние понемногу растёт.</div>
+      </div>
     </div>
     <InstallHelp />
     <a href="/privacy.html" className="block text-center text-sm text-neutral-500 underline">Политика конфиденциальности</a>
@@ -70,7 +106,7 @@ export const DriversLanding: React.FC<{ onExit: () => void }> = ({ onExit }) => 
 const installProblems: [string, string][] = [
   [
     '«Приложение не установлено» или «Пакет конфликтует с существующим»',
-    'На телефоне стоит старая версия KG Taxi из другого источника. Удалите её: Настройки → Приложения → KG Taxi → Удалить. Затем установите заново по кнопке выше.'
+    'На телефоне стоит старая версия из другого источника. Удалите её: Настройки → Приложения → KG Driver (или KG Taxi) → Удалить. Затем установите заново по кнопке выше.'
   ],
   [
     '«Установка из неизвестных источников запрещена»',
@@ -86,7 +122,7 @@ const installProblems: [string, string][] = [
   ],
   [
     'Файл скачался, но ничего не происходит',
-    'Откройте «Файлы» → «Загрузки» и нажмите на KG-Taxi.apk. Если файл весит меньше 20 МБ — скачайте ещё раз, загрузка прервалась.'
+    'Откройте «Файлы» → «Загрузки» и нажмите на скачанный файл (KG-Driver.apk или KG-Taxi.apk). Если файл весит меньше 20 МБ — скачайте ещё раз, загрузка прервалась.'
   ]
 ];
 
