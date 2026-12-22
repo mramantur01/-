@@ -1720,9 +1720,13 @@ const TOPICS: Record<Topic, { name: string; style: string; words?: RegExp }> = {
   delete: { name: 'Удалить данные', style: 'bg-purple-50 text-purple-800' },
   other: { name: 'Другое', style: 'bg-neutral-100 text-neutral-700' }
 };
-/** The topic chosen on the site form; otherwise guessed from the words of the message. */
+/** Topic names the site form and both apps send: site complaint/idea/lost/delete, passenger pay/lost, driver «Оплата»/«Жалоба». */
+const CHOSEN: Record<string, Topic> = {
+  complaint: 'complaint', 'Жалоба': 'complaint', idea: 'idea', lost: 'lost', delete: 'delete', pay: 'money', 'Оплата': 'money'
+};
+/** The topic the writer chose; otherwise guessed from the words of the message. */
 const topicOf = (t: SupportTicket): Topic =>
-  (['complaint', 'idea', 'lost', 'delete'] as Topic[]).find((k) => k === t.topic) ||
+  CHOSEN[t.topic] ||
   (['money', 'lost', 'complaint'] as Topic[]).find((k) => TOPICS[k].words!.test(t.text)) || 'other';
 const emailOf = (t: SupportTicket) => (/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(t.contact.trim()) ? t.contact.trim() : '');
 
