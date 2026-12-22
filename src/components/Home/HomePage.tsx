@@ -93,11 +93,7 @@ export const HomePage: React.FC<{ onDrivers: () => void; onOwner: () => void; on
               {t.whatsapp}
             </a>
           </>
-        ) : (
-          <p className="rounded-2xl bg-neutral-100 text-sm text-neutral-600 px-4 py-3">
-            {t.soon} <button onClick={onSupport} className="underline font-semibold">{t.support}</button>
-          </p>
-        )}
+        ) : null}
       </div>
 
       <h2 className="text-lg font-black mt-6">{t.who}</h2>
@@ -108,11 +104,16 @@ export const HomePage: React.FC<{ onDrivers: () => void; onOwner: () => void; on
         <button onClick={onPartner} className={who}><Who icon="🍽️" title={t.shop} sub={t.shopSub} /></button>
       </nav>
       <a href="/download.html#prices" className={`${row} mt-4`}><span className="font-semibold">{t.prices}</span><span className="text-neutral-500">{t.from}</span></a>
+      {!digits && (
+        <p className="rounded-2xl bg-neutral-100 text-sm text-neutral-600 px-4 py-3 mb-4">
+          {t.soon} <button onClick={onSupport} className="underline font-semibold">{t.support}</button>
+        </p>
+      )}
 
       <footer className="border-t border-neutral-200 pt-4 text-center space-y-3">
         <button onClick={onOwner} className="text-sm text-neutral-500 underline">{t.staff}</button>
         <div className="flex justify-center gap-4 text-xs text-neutral-400">
-          <button onClick={onSupport} className="underline">{t.support}</button><a href="/privacy.html">{t.privacy}</a><a href="/offer.html">{t.offer}</a><a href="/rules.html">{t.rules}</a>
+          <a href="/privacy.html">{t.privacy}</a><a href="/offer.html">{t.offer}</a><a href="/rules.html">{t.rules}</a>
         </div>
       </footer>
     </div>
