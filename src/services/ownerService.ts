@@ -125,8 +125,8 @@ export function rideFromDoc(id: string, d: any): AppRide {
   };
 }
 
-/** A live statistics view holds at most this many orders; the screen says so when it is reached. */
-export const STATS_LIMIT = 50000;
+/** A live statistics view holds at most this many orders (Firestore refuses a larger limit); the screen says so when it is reached. */
+export const STATS_LIMIT = 10000;
 
 /** Rides created in [from, end), newest first (statistics). */
 export function watchRidesBetween(fromMillis: number, endMillis: number, onData: (rides: AppRide[]) => void, onError: (e: Error) => void) {
